@@ -19,7 +19,6 @@ const poolConfig = {
   max: positiveInt("DB_POOL_MAX", 10),
   idleTimeoutMillis: positiveInt("DB_IDLE_TIMEOUT_MS", 30_000),
   connectionTimeoutMillis: positiveInt("DB_CONNECTION_TIMEOUT_MS", 5_000),
-  options: `-c statement_timeout=${positiveInt("DB_STATEMENT_TIMEOUT_MS", 30_000)}`,
   ...(process.env.DB_SSL === "true"
     ? { ssl: { rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== "false" } }
     : {}),
