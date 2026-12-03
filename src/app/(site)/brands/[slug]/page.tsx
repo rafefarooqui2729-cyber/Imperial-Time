@@ -1,0 +1,78 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import CatalogueFilters from "@/components/CatalogueFilters";
+import Pagination from "@/components/Pagination";
+import ProductCard from "@/components/ProductCard";
+import { getBrandBySlug, listCategories, listProducts, parseFilters } from "@/lib/queries";
+import { truncate } from "@/lib/utils";
+
+export const dynamic = "force-dynamic";
+
+type Props = {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { slug } = await params;
+  const b = await getBrandBySlug(slug);
+  if (!b) return { title: "Brand not found", robots: { index: false } };
+  return {
+    title: `${b.name} Watches`,
+    description: b.description ? truncate(b.description, 158) : `Explore ${b.name} watches in the Imperial Time Luxe catalogue.`,
+    alternates: { canonical: `/brands/${b.slug}` },
+  };
+}
+
+export default async function BrandPage({ params, searchParams }: Props) {
+  const { slug } = await params;
+  const brand = await getBrandBySlug(slug);
+  if (!brand) notFound();
+  const sp = await searchParams;
+  const filters = parseFilters(sp);
+  const [result, categories] = await Promise.all([
+    listProducts({ ...filters, brand: brand.slug, pageSize: 12 }),
+    listCategories(),
+  ]);
+  const values: Record<string, string> = {};
+  for (const [k, v] of Object.entries(sp)) {
+    const s = Array.isArray(v) ? v[0] : v;
+    if (s && k !== "page" && k !== "brand") values[k] = s;
+  }
+
+  return (
+    <div className="pt-24 sm:pt-28 lg:pt-32">
+      <header className="container-x pb-10 sm:pb-12">
+        <nav aria-label="Breadcrumb" className="eyebrow mb-4 flex flex-wrap items-center gap-2 text-stone sm:mb-6">
+          <Link href="/brands" className="link-u">Brand index</Link> <span aria-hidden>/</span> {brand.name}
+        </nav>
+        <div className="grid gap-6 md:grid-cols-12 md:gap-8">
+          <h1 className="display break-words text-[clamp(2.5rem,7.5vw,6.25rem)] md:col-span-8">{brand.name}</h1>
+          {brand.description && <p className="self-end leading-relaxed text-stone md:col-span-4">{brand.description}</p>}
+        </div>
+      </header>
+      <section className="container-x border-y border-charcoal/15 py-6 sm:py-8" aria-label="Filters">
+        <CatalogueFilters brands={[]} hideBrand categories={categories.map((c) => ({ name: c.name, slug: c.slug }))} values={values} />
+      </section>
+      <section className="container-x section-y-tight">
+        {result.items.length === 0 ? (
+          <div className="mx-auto max-w-xl py-12 text-center sm:py-16">
+            <p className="display text-4xl sm:text-5xl">No pieces yet.</p>
+            <p className="mt-5 text-stone sm:mt-6">There are no {brand.name} pieces matching your selection.</p>
+            <Link href="/products" className="btn btn-line mt-8">Browse the collection</Link>
+          </div>
+        ) : (
+          <ul className="grid gap-x-8 gap-y-12 sm:grid-cols-2 lg:grid-cols-3 lg:gap-y-14">
+            {result.items.map((p) => (
+              <li key={p.id}>
+                <ProductCard product={p} />
+              </li>
+            ))}
+          </ul>
+        )}
+        <Pagination page={result.page} pageCount={result.pageCount} basePath={`/brands/${brand.slug}`} params={values} />
+      </section>
+    </div>
+  );
+}

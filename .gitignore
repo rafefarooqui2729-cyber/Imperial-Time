@@ -1,0 +1,14 @@
+node_modules/
+.next/
+.vercel/
+
+# Environment variables and secrets
+.env*
+!.env.example
+
+# Local uploads and storage
+storage/
+
+# Build and TypeScript files
+next-env.d.ts
+*.tsbuildinfo
