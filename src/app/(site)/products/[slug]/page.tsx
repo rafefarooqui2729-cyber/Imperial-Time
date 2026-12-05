@@ -4,7 +4,6 @@ import { notFound } from "next/navigation";
 import ProductMedia from "@/components/ProductMedia";
 import ProductCard from "@/components/ProductCard";
 import WhatsAppEnquiry from "@/components/WhatsAppEnquiry";
-import { getProductBySlug, getRelatedProducts } from "@/lib/queries";
 import { buildWhatsappLink, getSiteUrl, getWhatsappNumber } from "@/lib/settings";
 import { CURRENCY, availabilityLabel, formatPrice, truncate } from "@/lib/utils";
 
@@ -14,12 +13,21 @@ type Props = { params: Promise<{ slug: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
+
+  if (process.env.DEMO_MODE === "true") {
+    return { title: "Piece not found", robots: { index: false } };
+  }
+
+  const { getProductBySlug } = await import("@/lib/queries");
   const p = await getProductBySlug(slug);
+
   if (!p) return { title: "Piece not found", robots: { index: false } };
+
   const title = `${p.brandName} ${p.name}`;
   const description = p.description
     ? truncate(p.description.replace(/\s+/g, " "), 158)
     : `${title} — enquire about availability and details via WhatsApp.`;
+
   return {
     title,
     description,
@@ -35,11 +43,22 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function ProductPage({ params }: Props) {
+  if (process.env.DEMO_MODE === "true") notFound();
+
   const { slug } = await params;
+
+  const { getProductBySlug, getRelatedProducts } =
+    await import("@/lib/queries");
+
   const p = await getProductBySlug(slug);
   if (!p) notFound();
 
-  const [related, number, site] = await Promise.all([getRelatedProducts(p, 4), getWhatsappNumber(), getSiteUrl()]);
+  const [related, number, site] = await Promise.all([
+    getRelatedProducts(p, 4),
+    getWhatsappNumber(),
+    getSiteUrl(),
+  ]);
+
   const url = `${site}/products/${p.slug}`;
   const message =
     `Hello, I'm interested in the ${p.brandName} ${p.name}. Could you please share more information about availability and details?\n\n` +

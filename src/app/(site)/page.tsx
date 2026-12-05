@@ -3,7 +3,7 @@ import { ArrowUpRight } from "lucide-react";
 import Hero3D from "@/components/three/Hero3D";
 import { HeroIntro, Parallax, Reveal } from "@/components/Motion";
 import ProductCard from "@/components/ProductCard";
-import { getFeaturedProducts, listBrands, listProducts } from "@/lib/queries";
+
 import { buildWhatsappLink, getWhatsappNumber } from "@/lib/settings";
 import { formatPrice, imageSrcSet } from "@/lib/utils";
 import WhatsAppEnquiry from "@/components/WhatsAppEnquiry";
@@ -13,10 +13,29 @@ export const dynamic = "force-dynamic";
 export const metadata = { alternates: { canonical: "/" } };
 
 export default async function Home() {
-  const [featured, brands, totals, number] = await Promise.all([
-    getFeaturedProducts(6),
-    listBrands(),
-    listProducts({ pageSize: 1 }),
+  const isDemoMode = process.env.DEMO_MODE === "true";
+
+  const dataPromise = isDemoMode
+    ? Promise.resolve({
+        featured: [],
+        brands: [],
+        totals: { total: 0 },
+      })
+    : (async () => {
+        const { getFeaturedProducts, listBrands, listProducts } =
+          await import("@/lib/queries");
+
+        const [featured, brands, totals] = await Promise.all([
+          getFeaturedProducts(6),
+          listBrands(),
+          listProducts({ pageSize: 1 }),
+        ]);
+
+        return { featured, brands, totals };
+      })();
+
+  const [{ featured, brands, totals }, number] = await Promise.all([
+    dataPromise,
     getWhatsappNumber(),
   ]);
   // The spotlight is a fourth, distinct piece; never repeat one already shown above.

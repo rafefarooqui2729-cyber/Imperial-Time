@@ -3,7 +3,6 @@ import Link from "next/link";
 import CatalogueFilters from "@/components/CatalogueFilters";
 import Pagination from "@/components/Pagination";
 import ProductCard from "@/components/ProductCard";
-import { listBrands, listCategories, listProducts, parseFilters } from "@/lib/queries";
 import { Reveal } from "@/components/Motion";
 
 export const dynamic = "force-dynamic";
@@ -23,12 +22,37 @@ export async function generateMetadata({ searchParams }: { searchParams: SP }): 
 
 export default async function ProductsPage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
-  const filters = parseFilters(sp);
-  const [result, brands, categories] = await Promise.all([
-    listProducts({ ...filters, pageSize: 12 }),
-    listBrands(),
-    listCategories(),
-  ]);
+  const isDemoMode = process.env.DEMO_MODE === "true";
+
+  const { result, brands, categories } = isDemoMode
+    ? {
+        result: {
+          items: [],
+          total: 0,
+          page: 1,
+          pageCount: 1,
+        },
+        brands: [],
+        categories: [],
+      }
+    : await (async () => {
+        const {
+          listBrands,
+          listCategories,
+          listProducts,
+          parseFilters,
+        } = await import("@/lib/queries");
+
+        const filters = parseFilters(sp);
+
+        const [result, brands, categories] = await Promise.all([
+          listProducts({ ...filters, pageSize: 12 }),
+          listBrands(),
+          listCategories(),
+        ]);
+
+        return { result, brands, categories };
+      })();
 
   const values: Record<string, string> = {};
   for (const [k, v] of Object.entries(sp)) {

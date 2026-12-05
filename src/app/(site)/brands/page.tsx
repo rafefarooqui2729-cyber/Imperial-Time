@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { listBrands } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +10,14 @@ export const metadata: Metadata = {
 };
 
 export default async function BrandsPage() {
-  const brands = await listBrands();
+  const isDemoMode = process.env.DEMO_MODE === "true";
+
+  const brands = isDemoMode
+    ? []
+    : await (async () => {
+        const { listBrands } = await import("@/lib/queries");
+        return listBrands();
+      })();
   return (
     <div className="container-x pb-20 pt-24 sm:pb-24 sm:pt-28 lg:pt-32">
       <p className="eyebrow text-burgundy">The Houses</p>

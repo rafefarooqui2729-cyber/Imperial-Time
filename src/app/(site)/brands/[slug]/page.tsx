@@ -4,7 +4,6 @@ import { notFound } from "next/navigation";
 import CatalogueFilters from "@/components/CatalogueFilters";
 import Pagination from "@/components/Pagination";
 import ProductCard from "@/components/ProductCard";
-import { getBrandBySlug, listCategories, listProducts, parseFilters } from "@/lib/queries";
 import { truncate } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -16,21 +15,42 @@ type Props = {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
+
+  if (process.env.DEMO_MODE === "true") {
+    return { title: "Brand not found", robots: { index: false } };
+  }
+
+  const { getBrandBySlug } = await import("@/lib/queries");
   const b = await getBrandBySlug(slug);
+
   if (!b) return { title: "Brand not found", robots: { index: false } };
+
   return {
     title: `${b.name} Watches`,
-    description: b.description ? truncate(b.description, 158) : `Explore ${b.name} watches in the Imperial Time Luxe catalogue.`,
+    description: b.description
+      ? truncate(b.description, 158)
+      : `Explore ${b.name} watches in the Imperial Time Luxe catalogue.`,
     alternates: { canonical: `/brands/${b.slug}` },
   };
 }
-
 export default async function BrandPage({ params, searchParams }: Props) {
+  if (process.env.DEMO_MODE === "true") notFound();
+
   const { slug } = await params;
+  const sp = await searchParams;
+
+  const {
+    getBrandBySlug,
+    listCategories,
+    listProducts,
+    parseFilters,
+  } = await import("@/lib/queries");
+
   const brand = await getBrandBySlug(slug);
   if (!brand) notFound();
-  const sp = await searchParams;
+
   const filters = parseFilters(sp);
+
   const [result, categories] = await Promise.all([
     listProducts({ ...filters, brand: brand.slug, pageSize: 12 }),
     listCategories(),
