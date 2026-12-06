@@ -128,10 +128,12 @@ function FrameGovernor({ active, fps = 30 }: { active: boolean; fps?: number }) 
 }
 
 function ResponsiveRig({
+  active,
   animate,
   mediaFrame,
   onReady,
 }: {
+  active: boolean;
   animate: boolean;
   mediaFrame: MediaFrame | null;
   onReady: () => void;
@@ -267,6 +269,9 @@ function ResponsiveRig({
         targetSize={targetSize}
         envMapIntensity={1.4}
         onReady={handlePrepared}
+        showTime
+        reducedMotion={!animate}
+        active={active}
       />
     </group>
   );
@@ -317,7 +322,7 @@ export default function HeroScene({
         <Lightformer form="circle" intensity={2.2} position={[0, -4, 3]} scale={4} color="#ffffff" />
       </Environment>
       <Suspense fallback={null}>
-        <ResponsiveRig animate={animate} mediaFrame={mediaFrame} onReady={onReady} />
+        <ResponsiveRig active={active} animate={animate} mediaFrame={mediaFrame} onReady={onReady} />
       </Suspense>
     </Canvas>
   );

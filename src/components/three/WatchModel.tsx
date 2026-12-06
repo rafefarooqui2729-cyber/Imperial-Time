@@ -2,9 +2,10 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import { useGLTF } from "@react-three/drei";
-import { useThree } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { Box3, Group, type Material, type Mesh, type Object3D, Vector3 } from "three";
 import { HERO_WATCH } from "@/lib/watch-assets";
+import { disposeWatchClock, installWatchClock, setWatchClockTime, type WatchClock } from "./watchClock";
 
 type WatchModelProps = {
   url: string;
@@ -14,6 +15,12 @@ type WatchModelProps = {
   rotation?: [number, number, number];
   envMapIntensity?: number;
   onReady?: () => void;
+  /** Drive the hour/minute/second hands from the visitor's local clock. */
+  showTime?: boolean;
+  /** Tick once per second instead of sweeping continuously. */
+  reducedMotion?: boolean;
+  /** Whether the viewer is visible, so the reduced-motion ticker may run. */
+  active?: boolean;
 };
 
 type CacheRef = {
@@ -109,10 +116,15 @@ export default function WatchModel({
   rotation = [0, 0, 0],
   envMapIntensity = 1.15,
   onReady,
+  showTime = false,
+  reducedMotion = false,
+  active = true,
 }: WatchModelProps) {
   const { scene } = useGLTF(url);
   const gl = useThree((s) => s.gl);
+  const invalidate = useThree((s) => s.invalidate);
   const readyRef = useRef(onReady);
+  const dateRef = useRef<Date | null>(null);
 
   useEffect(() => {
     readyRef.current = onReady;
@@ -135,6 +147,10 @@ export default function WatchModel({
 
     tuneMaterials(clone, envMapIntensity, anisotropy);
 
+    // Hero only: detach the modelled hour/minute/second hands into pivot groups
+    // so they can follow the visitor's clock. The product viewer stays static.
+    const clock = showTime ? installWatchClock(clone) : null;
+
     // Shift the clone so its bounding-box centre sits at the group origin, then
     // scale the wrapper. Keeping the offset on an inner group means the scale is
     // applied to the offset as well.
@@ -145,13 +161,54 @@ export default function WatchModel({
     const wrapper = new Group();
     wrapper.add(inner);
     wrapper.scale.setScalar(targetSize / longest);
-    return wrapper;
-  }, [scene, targetSize, envMapIntensity, gl]);
+    return { wrapper, clock };
+  }, [scene, targetSize, envMapIntensity, gl, showTime]);
+
+  useEffect(() => {
+    const clock = prepared.clock;
+    if (!clock) return;
+    return () => disposeWatchClock(clock);
+  }, [prepared]);
+
+  useEffect(() => {
+    const clock = prepared.clock;
+    if (!clock || !showTime || !reducedMotion || !active) return;
+
+    // Reduced motion keeps the cinematic pose still and advances the hands in
+    // one-second steps. Reading Date on every tick means there is no drift, and
+    // returning to the tab or viewport resynchronises immediately.
+    const date = new Date();
+    const sync = () => {
+      date.setTime(Date.now());
+      setWatchClockTime(clock, date);
+      invalidate();
+    };
+    sync();
+    const id = window.setInterval(sync, 1000);
+    const resync = () => {
+      if (!document.hidden) sync();
+    };
+    document.addEventListener("visibilitychange", resync);
+    window.addEventListener("focus", resync);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", resync);
+      window.removeEventListener("focus", resync);
+    };
+  }, [prepared, showTime, reducedMotion, active, invalidate]);
+
+  useFrame(() => {
+    const clock = prepared.clock;
+    if (!clock || !showTime || reducedMotion) return;
+    const date = dateRef.current ?? (dateRef.current = new Date());
+    date.setTime(Date.now());
+    setWatchClockTime(clock, date);
+  });
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => readyRef.current?.());
     return () => cancelAnimationFrame(frame);
   }, [prepared]);
 
-  return <primitive object={prepared} rotation={rotation} />;
+  return <primitive object={prepared.wrapper} rotation={rotation} />;
 }
