@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { requireAdminPage } from "@/lib/auth";
 import LogoutButton from "@/components/admin/LogoutButton";
@@ -16,6 +17,7 @@ const nav = [
 ] as const;
 
 export default async function PanelLayout({ children }: { children: ReactNode }) {
+  if (process.env.DEMO_MODE === "true") redirect("/admin/login");
   const session = await requireAdminPage();
   return (
     <div className="min-h-svh bg-ivory">

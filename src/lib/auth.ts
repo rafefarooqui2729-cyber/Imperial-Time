@@ -5,7 +5,6 @@ import { SignJWT, jwtVerify } from "jose";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
-import { db } from "@/db";
 import { adminUsers, settings } from "@/db/schema";
 import { getSetting } from "@/lib/settings";
 
@@ -15,11 +14,15 @@ const MAX_AGE = 60 * 60 * 8; // 8 hours
 let cachedSecret: Uint8Array | null = null;
 
 async function getSecret(): Promise<Uint8Array> {
+  if (process.env.DEMO_MODE === "true") {
+    throw new Error("Admin session signing is disabled in demo mode");
+  }
   if (cachedSecret) return cachedSecret;
   let secret = process.env.SESSION_SECRET?.trim();
   if (!secret || secret.length < 32) {
     secret = (await getSetting("session_secret")) ?? undefined;
     if (!secret) {
+      const { db } = await import("@/db");
       await db
         .insert(settings)
         .values({ key: "session_secret", value: randomBytes(48).toString("hex") })
@@ -41,6 +44,8 @@ export async function hashPassword(pw: string) {
 
 /** Creates the first admin from ADMIN_EMAIL / ADMIN_PASSWORD env vars if none exists. */
 async function bootstrapAdmin() {
+  if (process.env.DEMO_MODE === "true") return;
+  const { db } = await import("@/db");
   const emailRaw = process.env.ADMIN_EMAIL;
   const password = process.env.ADMIN_PASSWORD;
   const email = emailRaw?.trim().toLowerCase();
@@ -68,6 +73,8 @@ async function bootstrapAdmin() {
 }
 
 export async function verifyCredentials(email: string, password: string) {
+  if (process.env.DEMO_MODE === "true") return null;
+  const { db } = await import("@/db");
   await bootstrapAdmin();
   const rows = await db
     .select()
@@ -80,6 +87,9 @@ export async function verifyCredentials(email: string, password: string) {
 }
 
 export async function createSession(user: { id: number; email: string }) {
+  if (process.env.DEMO_MODE === "true") {
+    throw new Error("Admin sessions are disabled in demo mode");
+  }
   const token = await new SignJWT({ email: user.email })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(String(user.id))
@@ -106,6 +116,8 @@ export async function destroySession() {
 export type Session = { id: number; email: string };
 
 export async function getSession(): Promise<Session | null> {
+  if (process.env.DEMO_MODE === "true") return null;
+  const { db } = await import("@/db");
   const jar = await cookies();
   const token = jar.get(COOKIE)?.value;
   if (!token) return null;

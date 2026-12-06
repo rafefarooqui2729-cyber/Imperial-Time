@@ -6,6 +6,9 @@ import { loginInput } from "@/lib/validation";
 
 export async function POST(req: Request) {
   try {
+    if (process.env.DEMO_MODE === "true") {
+      return apiError(503, "Admin login is unavailable in demo mode");
+    }
     if (!sameOrigin(req)) return apiError(403, "Cross-origin request rejected");
     const ipKey = `login:ip:${clientIp(req)}`;
     const ipLimit = rateLimit(ipKey, 8, 15 * 60_000);

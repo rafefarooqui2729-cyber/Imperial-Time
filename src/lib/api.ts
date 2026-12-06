@@ -48,6 +48,9 @@ export function withAdmin<P = Record<string, never>>(
 ) {
   return async (req: Request, ctx: Ctx<P>) => {
     try {
+      if (process.env.DEMO_MODE === "true") {
+        return apiError(503, "Admin operations are unavailable in demo mode");
+      }
       if (!["GET", "HEAD"].includes(req.method) && !sameOrigin(req)) {
         return apiError(403, "Cross-origin request rejected");
       }

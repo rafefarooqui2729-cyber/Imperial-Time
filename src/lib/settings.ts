@@ -6,6 +6,7 @@ import { settings } from "@/db/schema";
 const isDemoMode = process.env.DEMO_MODE === "true";
 
 export async function getSetting(key: string): Promise<string | null> {
+  if (isDemoMode) return null;
   const { db } = await import("@/db");
 
   const rows = await db
@@ -18,6 +19,9 @@ export async function getSetting(key: string): Promise<string | null> {
 }
 
 export async function setSetting(key: string, value: string): Promise<void> {
+  if (isDemoMode) {
+    throw new Error("Settings cannot be modified in demo mode");
+  }
   const { db } = await import("@/db");
 
   await db
