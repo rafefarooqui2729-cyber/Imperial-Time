@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import { useGLTF } from "@react-three/drei";
+import { useThree } from "@react-three/fiber";
 import { Box3, Group, type Material, type Mesh, type Object3D, Vector3 } from "three";
 import { HERO_WATCH } from "@/lib/watch-assets";
 
@@ -72,7 +73,7 @@ function disposeScene(root: Object3D) {
   });
 }
 
-function tuneMaterials(root: Object3D, envMapIntensity: number) {
+function tuneMaterials(root: Object3D, envMapIntensity: number, anisotropy: number) {
   root.traverse((object) => {
     const mesh = object as Mesh;
     if (!mesh.isMesh) return;
@@ -84,6 +85,14 @@ function tuneMaterials(root: Object3D, envMapIntensity: number) {
     for (const item of materials) {
       const standard = item as Material & { envMapIntensity?: number };
       if (typeof standard.envMapIntensity === "number") standard.envMapIntensity = envMapIntensity;
+      // Dial printing and brushed normal maps are viewed at oblique angles.
+      // Anisotropic filtering keeps those fine lines legible on phone screens.
+      for (const value of Object.values(item)) {
+        const texture = value as { isTexture?: boolean; anisotropy?: number; needsUpdate?: boolean } | null;
+        if (!texture?.isTexture) continue;
+        texture.anisotropy = anisotropy;
+        texture.needsUpdate = true;
+      }
       item.needsUpdate = true;
     }
   });
@@ -102,6 +111,7 @@ export default function WatchModel({
   onReady,
 }: WatchModelProps) {
   const { scene } = useGLTF(url);
+  const gl = useThree((s) => s.gl);
   const readyRef = useRef(onReady);
 
   useEffect(() => {
@@ -121,8 +131,9 @@ export default function WatchModel({
     const size = box.getSize(new Vector3());
     const center = box.getCenter(new Vector3());
     const longest = Math.max(size.x, size.y, size.z) || 1;
+    const anisotropy = Math.min(8, gl.capabilities.getMaxAnisotropy());
 
-    tuneMaterials(clone, envMapIntensity);
+    tuneMaterials(clone, envMapIntensity, anisotropy);
 
     // Shift the clone so its bounding-box centre sits at the group origin, then
     // scale the wrapper. Keeping the offset on an inner group means the scale is
@@ -135,7 +146,7 @@ export default function WatchModel({
     wrapper.add(inner);
     wrapper.scale.setScalar(targetSize / longest);
     return wrapper;
-  }, [scene, targetSize, envMapIntensity]);
+  }, [scene, targetSize, envMapIntensity, gl]);
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => readyRef.current?.());

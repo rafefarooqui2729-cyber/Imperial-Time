@@ -1,13 +1,16 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { HERO_WATCH } from "@/lib/watch-assets";
 import { ErrorBoundary } from "./ErrorBoundary";
 
 const HeroScene = dynamic(() => import("./HeroScene"), { ssr: false });
 
 type Mode = "pending" | "loading" | "ready" | "static";
+
+/** Mobile media zone measured from the live layout, in px from the hero top. */
+type MediaFrame = { top: number; bottom: number };
 
 declare global {
   interface Window {
@@ -61,6 +64,7 @@ export default function Hero3D() {
   const [tabVisible, setTabVisible] = useState(true);
   const [poster, setPoster] = useState<string>(HERO_WATCH.poster);
   const box = useRef<HTMLDivElement>(null);
+  const [mediaFrame, setMediaFrame] = useState<MediaFrame | null>(null);
 
   const animate = env !== "ssr" && env[0] === "0";
   const lowPower = env !== "ssr" && env[1] === "1";
@@ -89,6 +93,45 @@ export default function Hero3D() {
     };
   }, []);
 
+  // Measure the live hero so the 3D watch and its poster fallback occupy the
+  // space above the copy instead of competing with it. This reacts to wrapping
+  // text, font swaps and viewport changes rather than hard-coding breakpoints.
+  useEffect(() => {
+    const el = box.current;
+    const section = el?.closest("section");
+    const copy = section?.querySelector<HTMLElement>("[data-hero-copy]");
+    if (!el || !copy) return;
+
+    let cancelled = false;
+    let raf = 0;
+    const measure = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        if (cancelled) return;
+        const boxRect = el.getBoundingClientRect();
+        const copyRect = copy.getBoundingClientRect();
+        const top = 84; // fixed 4.5rem header + breathing room
+        const bottom = copyRect.top - boxRect.top;
+        setMediaFrame((prev) =>
+          prev && Math.abs(prev.top - top) < 1 && Math.abs(prev.bottom - bottom) < 1 ? prev : { top, bottom },
+        );
+      });
+    };
+
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    ro.observe(copy);
+    window.addEventListener("resize", measure);
+    void document.fonts?.ready.then(measure).catch(() => {});
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, []);
+
   // The poster is a safe fallback, so a stalled GLB stops blocking rather
   // than leaving the hero in limbo.
   useEffect(() => {
@@ -104,6 +147,12 @@ export default function Hero3D() {
   }, [ready, failed, unsupported]);
 
   const showFallbackPoster = unsupported || failed;
+  const posterFrameStyle = mediaFrame
+    ? ({
+        "--hero-media-top": `${mediaFrame.top}px`,
+        "--hero-media-height": `${Math.max(96, mediaFrame.bottom - mediaFrame.top - 12)}px`,
+      } as CSSProperties)
+    : undefined;
 
   return (
     <div
@@ -113,14 +162,16 @@ export default function Hero3D() {
       data-hero-model={HERO_WATCH.modelUrl}
     >
       {showFallbackPoster && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={poster}
-          alt={HERO_WATCH.posterAlt}
-          onError={() => setPoster("/images/hero-poster.jpg")}
-          fetchPriority="high"
-          className="absolute inset-0 h-full w-full object-contain object-center p-4"
-        />
+        <div className="hero-poster-frame" style={posterFrameStyle}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={poster}
+            alt={HERO_WATCH.posterAlt}
+            onError={() => setPoster("/images/hero-poster.jpg")}
+            fetchPriority="high"
+            className="h-full w-full object-contain object-center p-4"
+          />
+        </div>
       )}
 
       {started && !failed && (
@@ -134,6 +185,7 @@ export default function Hero3D() {
               active={inView && tabVisible}
               animate={animate}
               lowPower={lowPower}
+              mediaFrame={mediaFrame}
               onReady={handleReady}
             />
           </ErrorBoundary>

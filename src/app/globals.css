@@ -199,6 +199,22 @@ body:has(#site-error) header {
   transform: scale(1.04);
 }
 
+/* Static hero poster fallback: shares the mobile media zone with the 3D watch
+   so a WebGL failure never produces a full-bleed, text-obstructing image. */
+.hero-poster-frame {
+  position: absolute;
+  right: 0;
+  left: 0;
+  top: var(--hero-media-top, 4.5rem);
+  height: var(--hero-media-height, 45%);
+}
+@media (min-width: 768px) {
+  .hero-poster-frame {
+    inset: 0;
+    height: auto;
+  }
+}
+
 [data-reveal] {
   will-change: transform, opacity;
 }

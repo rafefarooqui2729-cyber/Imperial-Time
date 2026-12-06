@@ -49,16 +49,18 @@ export default async function Home() {
   return (
     <>
       {/* HERO — monumental 3D watch dial backdrop with layered foreground editorial copy */}
-      <section id="hero-section" className="on-dark relative isolate flex min-h-[min(100svh,44rem)] items-end overflow-hidden bg-[radial-gradient(ellipse_at_68%_44%,#4a1621_0%,#1b1a19_68%)] text-ivory md:min-h-[min(94svh,56rem)] md:items-center">
+      <section id="hero-section" className="on-dark relative isolate flex min-h-[100svh] items-end overflow-hidden bg-[radial-gradient(ellipse_at_50%_30%,#4a1621_0%,#1b1a19_68%)] text-ivory md:min-h-[min(94svh,56rem)] md:items-center md:bg-[radial-gradient(ellipse_at_68%_44%,#4a1621_0%,#1b1a19_68%)]">
         {/* Background 3D watch canvas layer */}
         <div className="absolute inset-0 z-0">
           <Hero3D />
         </div>
 
-        {/* Directional atmospheric scrims for depth & foreground legibility */}
+        {/* Directional atmospheric scrims for depth & foreground legibility.
+            Mobile keeps the watch zone clean and only deepens toward the copy;
+            desktop retains the side-weighted scrim behind the editorial column. */}
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-0 z-10 bg-[linear-gradient(180deg,rgba(27,26,25,0.48)_0%,rgba(27,26,25,0.12)_22%,rgba(27,26,25,0.48)_38%,rgba(27,26,25,0.78)_54%,rgba(27,26,25,0.93)_72%,rgba(27,26,25,0.98)_100%)] md:bg-[linear-gradient(90deg,rgba(27,26,25,0.92)_0%,rgba(27,26,25,0.78)_34%,rgba(27,26,25,0.28)_52%,rgba(27,26,25,0.0)_70%)]"
+          className="pointer-events-none absolute inset-0 z-10 bg-[linear-gradient(180deg,rgba(27,26,25,0.50)_0%,rgba(27,26,25,0.14)_12%,rgba(27,26,25,0.02)_30%,rgba(27,26,25,0.10)_44%,rgba(27,26,25,0.34)_54%,rgba(27,26,25,0.72)_66%,rgba(27,26,25,0.92)_80%,rgba(27,26,25,0.98)_100%)] md:bg-[linear-gradient(90deg,rgba(27,26,25,0.92)_0%,rgba(27,26,25,0.78)_34%,rgba(27,26,25,0.28)_52%,rgba(27,26,25,0.0)_70%)]"
         />
         <div
           aria-hidden
@@ -69,26 +71,30 @@ export default async function Home() {
           className="pointer-events-none absolute inset-x-0 top-0 z-10 hidden h-28 bg-gradient-to-b from-charcoal/55 to-transparent md:block"
         />
 
-        {/* Foreground editorial typography & actions */}
-        <div className="container-x relative z-20 pb-10 pt-24 sm:pb-12 sm:pt-28 md:py-28 lg:py-32">
-          <HeroIntro className="max-w-xl lg:max-w-2xl">
-            <div data-hero>
-              <p className="eyebrow mb-4 text-[#c9ab73] drop-shadow-[0_1px_10px_rgba(0,0,0,0.65)] sm:mb-5">The Horological Gallery — N°01</p>
-              <h1 className="display text-[clamp(2.85rem,12.5vw,3.9rem)] uppercase leading-[0.92] text-ivory drop-shadow-[0_2px_24px_rgba(0,0,0,0.45)] sm:text-[clamp(3.75rem,8vw,4.9rem)] md:text-[clamp(4rem,6.6vw,5.75rem)] xl:text-[clamp(4.75rem,5.8vw,6.75rem)]">
-                <span className="block">Time.</span>
-                <span className="block pl-5 italic text-ivory/95 sm:pl-9 lg:pl-12">Redefined.</span>
-              </h1>
-            </div>
-            <div data-hero className="mt-5 sm:mt-6 md:mt-7 lg:mt-8">
-              <p className="max-w-[26rem] text-[0.95rem] leading-[1.65] text-ivory/85 sm:text-base sm:leading-relaxed">
-                An exceptional collection of timepieces for those who appreciate precision, design, and timeless craftsmanship.
-              </p>
-              <div className="mt-6 flex flex-col gap-3 min-[420px]:flex-row min-[420px]:flex-wrap sm:mt-7 sm:gap-4 lg:mt-8">
-                <Link href="/products" className="btn btn-solid">Explore collection</Link>
-                <a href="#enquiry" className="btn btn-line bg-charcoal/25 backdrop-blur-[2px]">Private enquiry</a>
+        {/* Foreground editorial typography & actions. The mobile top padding is
+            a reserved media zone: it guarantees the 3D watch has its own space
+            above the copy on short phones, while desktop keeps its centred column. */}
+        <div className="container-x relative z-20 pb-8 pt-[calc(4.5rem+13rem)] sm:pb-12 sm:pt-28 md:py-28 lg:py-32">
+          <div data-hero-copy>
+            <HeroIntro className="max-w-xl lg:max-w-2xl">
+              <div data-hero>
+                <p className="eyebrow mb-3 text-[#c9ab73] drop-shadow-[0_1px_10px_rgba(0,0,0,0.65)] sm:mb-5">The Horological Gallery — N°01</p>
+                <h1 className="display text-[clamp(2.6rem,11.5vw,3.6rem)] uppercase leading-[0.92] text-ivory drop-shadow-[0_2px_24px_rgba(0,0,0,0.45)] sm:text-[clamp(3.75rem,8vw,4.9rem)] md:text-[clamp(4rem,6.6vw,5.75rem)] xl:text-[clamp(4.75rem,5.8vw,6.75rem)]">
+                  <span className="block">Time.</span>
+                  <span className="block pl-5 italic text-ivory/95 sm:pl-9 lg:pl-12">Redefined.</span>
+                </h1>
               </div>
-            </div>
-          </HeroIntro>
+              <div data-hero className="mt-4 sm:mt-6 md:mt-7 lg:mt-8">
+                <p className="max-w-[26rem] text-[0.9rem] leading-[1.55] text-ivory/85 sm:text-base sm:leading-relaxed">
+                  An exceptional collection of timepieces for those who appreciate precision, design, and timeless craftsmanship.
+                </p>
+                <div className="mt-5 flex flex-col gap-3 min-[420px]:flex-row min-[420px]:flex-wrap sm:mt-7 sm:gap-4 lg:mt-8">
+                  <Link href="/products" className="btn btn-solid">Explore collection</Link>
+                  <a href="#enquiry" className="btn btn-line bg-charcoal/25 backdrop-blur-[2px]">Private enquiry</a>
+                </div>
+              </div>
+            </HeroIntro>
+          </div>
         </div>
       </section>
 
