@@ -55,12 +55,12 @@ export default async function Home() {
           <Hero3D />
         </div>
 
-        {/* Directional atmospheric scrims for depth & foreground legibility.
-            Mobile keeps the watch zone clean and only deepens toward the copy;
-            desktop retains the side-weighted scrim behind the editorial column. */}
+        {/* Directional atmospheric scrim for depth & foreground legibility.
+            Phones use a measured scrim rendered inside Hero3D; desktop keeps
+            the side-weighted scrim behind the editorial column. */}
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-0 z-10 bg-[linear-gradient(180deg,rgba(27,26,25,0.50)_0%,rgba(27,26,25,0.14)_12%,rgba(27,26,25,0.02)_30%,rgba(27,26,25,0.10)_44%,rgba(27,26,25,0.34)_54%,rgba(27,26,25,0.72)_66%,rgba(27,26,25,0.92)_80%,rgba(27,26,25,0.98)_100%)] md:bg-[linear-gradient(90deg,rgba(27,26,25,0.92)_0%,rgba(27,26,25,0.78)_34%,rgba(27,26,25,0.28)_52%,rgba(27,26,25,0.0)_70%)]"
+          className="pointer-events-none absolute inset-0 z-10 hidden bg-[linear-gradient(90deg,rgba(27,26,25,0.92)_0%,rgba(27,26,25,0.78)_34%,rgba(27,26,25,0.28)_52%,rgba(27,26,25,0)_70%)] md:block"
         />
         <div
           aria-hidden
@@ -71,10 +71,10 @@ export default async function Home() {
           className="pointer-events-none absolute inset-x-0 top-0 z-10 hidden h-28 bg-gradient-to-b from-charcoal/55 to-transparent md:block"
         />
 
-        {/* Foreground editorial typography & actions. The mobile top padding is
-            a reserved media zone: it guarantees the 3D watch has its own space
-            above the copy on short phones, while desktop keeps its centred column. */}
-        <div className="container-x relative z-20 pb-8 pt-[calc(4.5rem+13rem)] sm:pb-12 sm:pt-28 md:py-28 lg:py-32">
+        {/* Foreground editorial typography & actions. The mobile hero lets the
+            oversized watch sit behind this column; desktop keeps its centred
+            editorial layout. */}
+        <div className="container-x relative z-20 pb-8 pt-6 sm:pb-12 sm:pt-28 md:py-28 lg:py-32">
           <div data-hero-copy>
             <HeroIntro className="max-w-xl lg:max-w-2xl">
               <div data-hero>

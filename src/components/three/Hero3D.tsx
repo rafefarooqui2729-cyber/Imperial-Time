@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { HERO_WATCH } from "@/lib/watch-assets";
 import { ErrorBoundary } from "./ErrorBoundary";
 
@@ -9,8 +9,8 @@ const HeroScene = dynamic(() => import("./HeroScene"), { ssr: false });
 
 type Mode = "pending" | "loading" | "ready" | "static";
 
-/** Mobile media zone measured from the live layout, in px from the hero top. */
-type MediaFrame = { top: number; bottom: number };
+/** Live hero geometry measured in px from the hero top. */
+type MediaFrame = { top: number; bottom: number; ctaTop: number };
 
 declare global {
   interface Window {
@@ -93,14 +93,16 @@ export default function Hero3D() {
     };
   }, []);
 
-  // Measure the live hero so the 3D watch and its poster fallback occupy the
-  // space above the copy instead of competing with it. This reacts to wrapping
-  // text, font swaps and viewport changes rather than hard-coding breakpoints.
+  // Measure the live hero so the 3D watch and the text scrim follow the real
+  // layout. This reacts to wrapping text, font swaps and viewport changes
+  // rather than hard-coding per-breakpoint offsets. The measured copy/CTA
+  // positions are published as CSS variables for the scrim gradient.
   useEffect(() => {
     const el = box.current;
     const section = el?.closest("section");
     const copy = section?.querySelector<HTMLElement>("[data-hero-copy]");
-    if (!el || !copy) return;
+    const cta = section?.querySelector<HTMLElement>("[data-hero] a.btn");
+    if (!el || !copy || !section) return;
 
     let cancelled = false;
     let raf = 0;
@@ -110,10 +112,19 @@ export default function Hero3D() {
         if (cancelled) return;
         const boxRect = el.getBoundingClientRect();
         const copyRect = copy.getBoundingClientRect();
+        const ctaRect = cta?.getBoundingClientRect();
         const top = 84; // fixed 4.5rem header + breathing room
         const bottom = copyRect.top - boxRect.top;
+        const ctaTop = ctaRect ? ctaRect.top - boxRect.top : bottom + boxRect.height * 0.4;
+        section.style.setProperty("--hero-copy-top", `${Math.round(bottom)}px`);
+        section.style.setProperty("--hero-cta-top", `${Math.round(ctaTop)}px`);
         setMediaFrame((prev) =>
-          prev && Math.abs(prev.top - top) < 1 && Math.abs(prev.bottom - bottom) < 1 ? prev : { top, bottom },
+          prev &&
+          Math.abs(prev.top - top) < 1 &&
+          Math.abs(prev.bottom - bottom) < 1 &&
+          Math.abs(prev.ctaTop - ctaTop) < 1
+            ? prev
+            : { top, bottom, ctaTop },
         );
       });
     };
@@ -122,6 +133,7 @@ export default function Hero3D() {
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     ro.observe(copy);
+    if (cta) ro.observe(cta);
     window.addEventListener("resize", measure);
     void document.fonts?.ready.then(measure).catch(() => {});
     return () => {
@@ -147,11 +159,15 @@ export default function Hero3D() {
   }, [ready, failed, unsupported]);
 
   const showFallbackPoster = unsupported || failed;
-  const posterFrameStyle = mediaFrame
-    ? ({
-        "--hero-media-top": `${mediaFrame.top}px`,
-        "--hero-media-height": `${Math.max(96, mediaFrame.bottom - mediaFrame.top - 12)}px`,
-      } as CSSProperties)
+  // Mobile text scrim, anchored to the measured copy line. Kept inline so the
+  // gradient always matches the live layout instead of a fixed breakpoint.
+  const scrimStyle = mediaFrame
+    ? {
+        backgroundImage: [
+          "linear-gradient(180deg, rgba(27,26,25,0.55) 0%, rgba(27,26,25,0.18) 8%, rgba(27,26,25,0) 18%)",
+          `linear-gradient(180deg, rgba(27,26,25,0) ${Math.max(0, mediaFrame.bottom - 140)}px, rgba(27,26,25,0.40) ${Math.max(0, mediaFrame.bottom - 64)}px, rgba(27,26,25,0.82) ${mediaFrame.bottom}px, rgba(27,26,25,0.94) ${mediaFrame.bottom + 96}px, rgba(27,26,25,0.98) ${mediaFrame.bottom + 220}px, rgba(27,26,25,0.99) 100%)`,
+        ].join(", "),
+      }
     : undefined;
 
   return (
@@ -162,7 +178,7 @@ export default function Hero3D() {
       data-hero-model={HERO_WATCH.modelUrl}
     >
       {showFallbackPoster && (
-        <div className="hero-poster-frame" style={posterFrameStyle}>
+        <div className="hero-poster-frame">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={poster}
@@ -191,6 +207,16 @@ export default function Hero3D() {
           </ErrorBoundary>
         </div>
       )}
+
+      {/* Mobile readability scrim, anchored to the measured copy line so the
+          oversized watch stays clear above the eyebrow while the text and CTAs
+          keep strong contrast. Inline because the gradient depends on the live
+          layout; desktop uses its own side-weighted scrim in the page. */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 z-10 md:hidden"
+        style={scrimStyle}
+      />
 
       <div className="pointer-events-none absolute inset-x-0 bottom-5 z-20 hidden justify-end md:flex">
         <div className="container-x flex items-center justify-end gap-6 text-ivory/70 drop-shadow-[0_1px_8px_rgba(0,0,0,0.85)]">

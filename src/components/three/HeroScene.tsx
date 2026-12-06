@@ -10,47 +10,76 @@ import WatchModel from "./WatchModel";
 useGLTF.preload(HERO_WATCH.modelUrl);
 
 /**
- * Mobile framing constants. The watch is a product study above the editorial
- * copy on phones: a wider, slightly longer lens keeps the full bracelet and
- * crown in frame while avoiding the macro crop used as a desktop backdrop.
+ * Mobile framing constants. On phones the chronograph is the campaign image:
+ * it fills almost the entire width, stays centred behind the editorial copy and
+ * lets the bracelet run behind the eyebrow, headline and description while the
+ * CTAs stay clear. A slightly longer lens keeps perspective natural and the
+ * whole case/crown in frame.
  */
 const MOBILE_FOV = 28;
 const MOBILE_CAM_Z = 14;
-const MOBILE_MEDIA_TOP = 84;
-const MOBILE_MEDIA_GAP = 18;
-/** Never let the watch take more than this share of the hero's height. */
-const MOBILE_HERO_SHARE = 0.42;
-/** Approximate projected width of the rotated watch / its longest edge. */
-const MOBILE_WIDTH_RATIO = 0.7;
-const MOBILE_X = 0.08;
+/** Reserve the fixed 4.5rem header band. */
+const MOBILE_TOP_SAFE = 72;
+/** Leave the CTA row unobstructed. */
+const MOBILE_BOTTOM_SAFE = 12;
+/** Fraction of the viewport width the watch should span. */
+const MOBILE_WIDTH_SHARE = 0.86;
+/** Nudge the silhouette right; the oblique dial pose projects slightly left. */
+const MOBILE_CENTER_SHIFT = 0.09;
+/** Approximate projected height / width of the normalised watch. */
+const MOBILE_WATCH_ASPECT = 1.34;
+/** Hard ceiling so very tall phones do not turn the watch into a column. */
+const MOBILE_MAX_HEIGHT_SHARE = 0.74;
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
 }
 
+type MediaFrame = { top: number; bottom: number; ctaTop: number };
+
 /**
- * Convert the measured space between the fixed header and the copy into camera
- * framing. Doing this in world units (rather than CSS scale) keeps perspective,
- * materials and reflections correct at every phone size.
+ * Frame the chronograph as a near-full-bleed mobile hero image. The watch is
+ * sized from the viewport width, then clamped between the header and the CTA
+ * row. The dial is kept above the copy line so it reads clearly, while the
+ * lower bracelet extends behind the eyebrow, headline and description.
+ *
+ * All framing is done in world units (rather than CSS scale) so perspective,
+ * materials and reflections stay correct at every phone size.
  */
-function frameMobileWatch(width: number, height: number, mediaFrame: { top: number; bottom: number } | null) {
+function frameMobileWatch(width: number, height: number, mediaFrame: MediaFrame | null) {
   const visibleHeight = 2 * MOBILE_CAM_Z * Math.tan((MOBILE_FOV * Math.PI) / 360);
   const worldPerPx = visibleHeight / Math.max(height, 1);
 
-  const top = clamp(mediaFrame?.top ?? MOBILE_MEDIA_TOP, 0, height * 0.35);
-  const measuredBottom = mediaFrame?.bottom ?? height * 0.58;
-  const bottom = clamp(measuredBottom - MOBILE_MEDIA_GAP, top + 112, height);
-  const zoneHeight = Math.max(bottom - top, 96);
+  const copyTop = clamp(mediaFrame?.bottom ?? height * 0.58, height * 0.3, height * 0.86);
+  const ctaTop = clamp(
+    mediaFrame?.ctaTop ?? copyTop + height * 0.26,
+    copyTop + 40,
+    height - 8,
+  );
 
-  const desiredPx = Math.min(zoneHeight * 0.94, height * MOBILE_HERO_SHARE);
-  const byHeight = desiredPx * worldPerPx;
-  const byWidth = (width * 0.8 * worldPerPx) / MOBILE_WIDTH_RATIO;
-  const targetSize = Math.max(0.9, Math.min(byHeight, byWidth));
+  // Width drives the scale; the header/CTA bounds and hero cap can only reduce
+  // it, never crop the case, crown or bracelet.
+  const byWidth = width * MOBILE_WIDTH_SHARE * MOBILE_WATCH_ASPECT;
+  const byBounds = ctaTop - MOBILE_BOTTOM_SAFE - MOBILE_TOP_SAFE;
+  const heightPx = Math.max(
+    1,
+    Math.min(byWidth, byBounds, height * MOBILE_MAX_HEIGHT_SHARE),
+  );
 
-  const centerPx = top + zoneHeight / 2;
+  const half = heightPx / 2;
+  const minCenter = MOBILE_TOP_SAFE + half;
+  const maxCenter = ctaTop - MOBILE_BOTTOM_SAFE - half;
+  // Prefer a dial slightly above the copy line, but never let the watch sink so
+  // low that it stops feeling centred in the hero.
+  const desiredCenter = copyTop - heightPx * 0.16;
+  const centeredCap = height / 2 + height * 0.07;
+  const hi = Math.max(minCenter, Math.min(maxCenter, centeredCap));
+  const centerPx = clamp(desiredCenter, minCenter, hi);
+
+  const targetSize = heightPx * worldPerPx;
   const y = (0.5 - centerPx / Math.max(height, 1)) * visibleHeight;
 
-  return { targetSize, x: MOBILE_X, y };
+  return { targetSize, x: MOBILE_CENTER_SHIFT, y };
 }
 
 function ProgressBridge() {
@@ -104,7 +133,7 @@ function ResponsiveRig({
   onReady,
 }: {
   animate: boolean;
-  mediaFrame: { top: number; bottom: number } | null;
+  mediaFrame: MediaFrame | null;
   onReady: () => void;
 }) {
   const group = useRef<Group>(null);
@@ -145,8 +174,7 @@ function ResponsiveRig({
   }, [prepared, animate]);
 
   // Desktop/tablet keep the monumental macro dial backdrop. On mobile the watch
-  // is framed inside the measured zone above the copy: full bracelet, case and
-  // crown visible, with the camera pulled back and a wider lens.
+  // becomes a near-full-bleed campaign image framed behind the editorial copy.
   const aspect = width / Math.max(height, 1);
   const isMobile = width < 768;
   const isTablet = width >= 768 && width < 1024;
@@ -188,14 +216,15 @@ function ResponsiveRig({
     const t = state.clock.elapsedTime;
     const scroll = Math.min(window.scrollY / Math.max(window.innerHeight, 1), 1.2);
     // Phones use a quieter parallax so the product stays the subject.
-    const intensity = isMobile ? 0.38 : 1;
+    const intensity = isMobile ? 0.42 : 1;
 
-    // Gentle dial-forward campaign orientation with subtle pointer parallax and
-    // restrained scroll depth, keeping the dial centered in its background zone.
-    const restRotY = isMobile ? -0.22 : -0.28;
-    const targetRotY = restRotY + Math.sin(t * 0.18) * 0.06 * intensity + pointer.current.x * 0.12 * intensity;
-    const targetRotX = (isMobile ? 0.04 : 0.05) - pointer.current.y * 0.06 * intensity;
-    const targetRotZ = (isMobile ? 0.03 : 0.05) + Math.sin(t * 0.24) * (isMobile ? 0.008 : 0.01) * intensity;
+    // Gentle dial-forward campaign orientation. The mobile sway is deliberately
+    // slow and small enough that the dial never turns away from the viewer.
+    const restRotY = isMobile ? -0.16 : -0.28;
+    const swayY = isMobile ? 0.12 : 0.06;
+    const targetRotY = restRotY + Math.sin(t * 0.22) * swayY + pointer.current.x * 0.12 * intensity;
+    const targetRotX = (isMobile ? 0.03 : 0.05) - pointer.current.y * 0.06 * intensity;
+    const targetRotZ = (isMobile ? 0.02 : 0.05) + Math.sin(t * 0.24) * (isMobile ? 0.012 : 0.01) * intensity;
 
     const cam = state.camera as PerspectiveCamera;
     if (cam.isPerspectiveCamera && cam.fov !== fov) {
@@ -215,13 +244,13 @@ function ResponsiveRig({
       g.position.x = MathUtils.damp(g.position.x, baseX, 2.6, dt);
       g.position.y = MathUtils.damp(
         g.position.y,
-        baseY + Math.sin(t * 0.5) * 0.018 * intensity - scroll * (isMobile ? 0.03 : 0.08),
+        baseY + Math.sin(t * 0.5) * (isMobile ? 0.045 : 0.018) - scroll * (isMobile ? 0.02 : 0.08),
         2.2,
         dt,
       );
       state.camera.position.z = MathUtils.damp(state.camera.position.z, baseCamZ, 2.6, dt);
     } else {
-      g.rotation.set(isMobile ? 0.04 : 0.05, restRotY, isMobile ? 0.03 : 0.05);
+      g.rotation.set(isMobile ? 0.03 : 0.05, restRotY, isMobile ? 0.02 : 0.05);
       g.position.set(baseX, baseY, 0);
       state.camera.position.z = baseCamZ;
     }
@@ -230,13 +259,13 @@ function ResponsiveRig({
   return (
     <group
       ref={group}
-      rotation={[isMobile ? 0.04 : 0.05, isMobile ? -0.22 : -0.3, isMobile ? 0.03 : 0.05]}
+      rotation={[isMobile ? 0.03 : 0.05, isMobile ? -0.16 : -0.3, isMobile ? 0.02 : 0.05]}
       position={[baseX, baseY, 0]}
     >
       <WatchModel
         url={HERO_WATCH.modelUrl}
         targetSize={targetSize}
-        envMapIntensity={1.35}
+        envMapIntensity={1.4}
         onReady={handlePrepared}
       />
     </group>
@@ -253,7 +282,7 @@ export default function HeroScene({
   active: boolean;
   animate: boolean;
   lowPower: boolean;
-  mediaFrame: { top: number; bottom: number } | null;
+  mediaFrame: MediaFrame | null;
   onReady: () => void;
 }) {
   return (

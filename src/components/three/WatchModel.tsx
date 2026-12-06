@@ -131,7 +131,7 @@ export default function WatchModel({
     const size = box.getSize(new Vector3());
     const center = box.getCenter(new Vector3());
     const longest = Math.max(size.x, size.y, size.z) || 1;
-    const anisotropy = Math.min(8, gl.capabilities.getMaxAnisotropy());
+    const anisotropy = Math.min(16, gl.capabilities.getMaxAnisotropy());
 
     tuneMaterials(clone, envMapIntensity, anisotropy);
 
