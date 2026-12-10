@@ -8,7 +8,7 @@
  */
 
 export const HERO_WATCH = {
-  modelUrl: "/models/imperial-chronograph.glb",
+  modelUrl: "/models/imperial-chronograph-v2.glb",
   poster: "/images/hero-watch-poster.webp",
   posterAlt:
     "Polished stainless-steel chronograph with a silver dial, three blue counters and a three-link bracelet",
@@ -26,6 +26,12 @@ export type WatchAssetMeta = {
 
 const KNOWN_ASSETS: Record<string, WatchAssetMeta> = {
   [HERO_WATCH.modelUrl]: {
+    label: HERO_WATCH.label,
+    poster: HERO_WATCH.poster,
+    posterAlt: HERO_WATCH.posterAlt,
+    credit: HERO_WATCH.credit,
+  },
+  "/models/imperial-chronograph.glb": {
     label: HERO_WATCH.label,
     poster: HERO_WATCH.poster,
     posterAlt: HERO_WATCH.posterAlt,

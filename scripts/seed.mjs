@@ -79,7 +79,7 @@ try {
         ["/images/steel-chronograph-render.webp"],
         true,
         false,
-        "/models/imperial-chronograph.glb",
+        "/models/imperial-chronograph-v2.glb",
         "on_request",
         [
           ["Presentation", "Interactive studio sample — not offered for sale"],
