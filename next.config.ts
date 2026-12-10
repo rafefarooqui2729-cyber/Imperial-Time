@@ -19,6 +19,10 @@ const csp = [
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   transpilePackages: ["three"],
+  images: {
+    remotePatterns: [{ protocol: "https", hostname: "*.public.blob.vercel-storage.com" }],
+  },
+  allowedDevOrigins: ["172.20.10.2"],
   async headers() {
     return [
       {

@@ -1,23 +1,27 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { products } from "@/db/schema";
+import { brands, products } from "@/db/schema";
 import { apiError, parseId, readJson, withAdmin } from "@/lib/api";
-import { deleteMediaUrls } from "@/lib/media";
+import { deleteMediaUrls, isManagedMediaUrl } from "@/lib/media";
 import { toRow, uniqueProductSlug } from "@/lib/product-write";
 import { productInput, productPatch } from "@/lib/validation";
 
 type P = { id: string };
 
 async function deleteUnreferencedMedia(urls: (string | null | undefined)[]) {
-  const candidates = [...new Set(urls.filter((u): u is string => !!u && u.startsWith("/api/media/")))];
+  const candidates = [...new Set(urls.filter((u): u is string => !!u && isManagedMediaUrl(u)))];
   if (candidates.length === 0) return;
-  const rows = await db.select({ images: products.images, model3d: products.model3d }).from(products);
+  const [rows, logoRows] = await Promise.all([
+    db.select({ images: products.images, model3d: products.model3d }).from(products),
+    db.select({ logoUrl: brands.logoUrl }).from(brands),
+  ]);
   const inUse = new Set<string>();
   for (const r of rows) {
     for (const img of r.images) inUse.add(img);
     if (r.model3d) inUse.add(r.model3d);
   }
+  for (const r of logoRows) if (r.logoUrl) inUse.add(r.logoUrl);
   const unused = candidates.filter((u) => !inUse.has(u));
   if (unused.length > 0) await deleteMediaUrls(unused);
 }

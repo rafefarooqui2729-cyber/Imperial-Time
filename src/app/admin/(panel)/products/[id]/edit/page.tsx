@@ -27,6 +27,7 @@ export default async function EditProduct({ params }: { params: Promise<{ id: st
           description: p.description,
           images: p.images,
           model3d: p.model3d ?? "",
+          colors: p.colors,
           specifications: p.specifications,
           availability: p.availability,
           soldOut: p.soldOut,

@@ -12,3 +12,7 @@ storage/
 # Build and TypeScript files
 next-env.d.ts
 *.tsbuildinfo
+.neon
+
+.vercel
+.env*

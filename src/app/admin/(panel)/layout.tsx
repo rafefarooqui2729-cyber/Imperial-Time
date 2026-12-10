@@ -2,41 +2,53 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
+import { ArrowUpRight } from "lucide-react";
 import { requireAdminPage } from "@/lib/auth";
+import AdminNav from "@/components/admin/AdminNav";
 import LogoutButton from "@/components/admin/LogoutButton";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: { default: "Admin", template: "%s — Admin" }, robots: { index: false, follow: false } };
 
-const nav = [
-  ["/admin/dashboard", "Dashboard"],
-  ["/admin/products", "Products"],
-  ["/admin/brands", "Brands"],
-  ["/admin/categories", "Categories"],
-  ["/admin/settings", "Settings"],
-] as const;
-
 export default async function PanelLayout({ children }: { children: ReactNode }) {
   if (process.env.DEMO_MODE === "true") redirect("/admin/login");
   const session = await requireAdminPage();
+
   return (
-    <div className="min-h-svh bg-ivory">
-      <header className="border-b border-charcoal/15 bg-paper">
-        <div className="container-x flex flex-wrap items-center justify-between gap-x-8 gap-y-3 py-4">
-          <Link href="/admin/dashboard" className="serif whitespace-nowrap text-lg tracking-[0.22em] uppercase sm:tracking-[0.28em]">Imperial · Admin</Link>
-          <nav aria-label="Admin" className="order-3 flex w-full flex-wrap gap-x-5 gap-y-1 md:order-none md:w-auto lg:gap-x-6">
-            {nav.map(([href, label]) => (
-              <Link key={href} href={href} className="eyebrow link-u inline-flex min-h-10 items-center py-1">{label}</Link>
-            ))}
-          </nav>
-          <div className="flex items-center gap-4 sm:gap-5">
-            <Link href="/" target="_blank" className="eyebrow link-u hidden sm:inline">View site ↗</Link>
-            <span className="hidden text-xs text-stone lg:inline">{session.email}</span>
+    <div className="min-h-svh bg-ivory md:grid md:grid-cols-[15.5rem_minmax(0,1fr)] lg:grid-cols-[17rem_minmax(0,1fr)]">
+      <aside className="hidden border-r border-charcoal/15 bg-paper md:sticky md:top-0 md:flex md:h-svh md:flex-col md:px-6 md:py-7">
+        <Link href="/admin/dashboard" className="serif block whitespace-nowrap text-lg uppercase tracking-[0.22em]">
+          Imperial<span className="mx-1.5 text-gold">·</span>Admin
+        </Link>
+        <p className="eyebrow mt-2 text-stone">Catalogue management</p>
+
+        <AdminNav />
+
+        <div className="mt-auto border-t border-charcoal/15 pt-5">
+          <Link href="/" target="_blank" className="eyebrow inline-flex items-center gap-2 text-charcoal/70 hover:text-burgundy">
+            View site <ArrowUpRight size={13} aria-hidden />
+          </Link>
+          <p className="mt-4 break-all text-xs text-stone">{session.email}</p>
+          <div className="mt-3">
             <LogoutButton />
           </div>
         </div>
-      </header>
-      <main className="container-x py-8 sm:py-12">{children}</main>
+      </aside>
+
+      <div className="min-w-0">
+        <header className="border-b border-charcoal/15 bg-paper md:hidden">
+          <div className="container-x flex items-center justify-between gap-4 py-3">
+            <Link href="/admin/dashboard" className="serif whitespace-nowrap text-base uppercase tracking-[0.22em]">
+              Imperial<span className="mx-1 text-gold">·</span>Admin
+            </Link>
+            <LogoutButton />
+          </div>
+          <div className="container-x pb-2">
+            <AdminNav orientation="horizontal" />
+          </div>
+        </header>
+        <main className="container-x py-8 sm:py-12">{children}</main>
+      </div>
     </div>
   );
 }

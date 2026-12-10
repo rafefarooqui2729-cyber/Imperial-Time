@@ -1,6 +1,8 @@
 import Link from "next/link";
 import Pagination from "@/components/Pagination";
 import ProductRowActions from "@/components/admin/ProductRowActions";
+import { ColorDots } from "@/components/ColorSwatches";
+import { PRODUCT_COLORS } from "@/lib/colors";
 import { listBrands, listCategories, listProducts, parseFilters } from "@/lib/queries";
 import { formatPrice } from "@/lib/utils";
 
@@ -17,8 +19,9 @@ export default async function AdminProducts({ searchParams }: { searchParams: Pr
   const values: Record<string, string> = {};
   for (const [k, v] of Object.entries(sp)) {
     const s = Array.isArray(v) ? v[0] : v;
-    if (s && k !== "page") values[k] = s;
+    if (s && k !== "page" && k !== "saved") values[k] = s;
   }
+  const saved = (Array.isArray(sp.saved) ? sp.saved[0] : sp.saved) ?? "";
 
   return (
     <div>
@@ -27,7 +30,13 @@ export default async function AdminProducts({ searchParams }: { searchParams: Pr
         <Link href="/admin/products/new" className="btn btn-solid">Add product</Link>
       </div>
 
-      <form method="get" role="search" className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-5">
+      {(saved === "created" || saved === "updated") && (
+        <p role="status" className="mt-8 border-l-2 border-burgundy bg-burgundy/5 px-4 py-3 text-sm text-burgundy">
+          Product {saved === "created" ? "created" : "updated"} successfully.
+        </p>
+      )}
+
+      <form method="get" role="search" className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-6">
         <div className="lg:col-span-2">
           <label className="label" htmlFor="q">Search</label>
           <input id="q" name="q" defaultValue={values.q} className="field" placeholder="Name, brand or reference" />
@@ -54,7 +63,14 @@ export default async function AdminProducts({ searchParams }: { searchParams: Pr
             <option value="sold_out">Sold out</option>
           </select>
         </div>
-        <div className="flex items-end gap-4 sm:col-span-2 lg:col-span-5">
+        <div>
+          <label className="label" htmlFor="color">Colour</label>
+          <select id="color" name="color" defaultValue={values.color ?? ""} className="field">
+            <option value="">All</option>
+            {PRODUCT_COLORS.map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}
+          </select>
+        </div>
+        <div className="flex items-end gap-4 sm:col-span-2 lg:col-span-6">
           <button className="btn btn-line">Filter</button>
           {Object.keys(values).length > 0 && <Link href="/admin/products" className="eyebrow link-u pb-3">Clear</Link>}
         </div>
@@ -89,6 +105,7 @@ export default async function AdminProducts({ searchParams }: { searchParams: Pr
                       <div>
                         <p className="eyebrow text-stone">{p.brandName}</p>
                         <Link href={`/admin/products/${p.id}/edit`} className="serif text-xl link-u">{p.name}</Link>
+                        <ColorDots colors={p.colors} size={10} className="mt-1.5" />
                       </div>
                     </div>
                   </td>

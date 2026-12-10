@@ -24,7 +24,7 @@ export default function WhatsAppEnquiry({
         target="_blank"
         rel="noopener noreferrer"
         onClick={() => setOpened(true)}
-        className={`btn w-full gap-3 ${variant === "solid" ? "btn-solid" : "btn-line"}`}
+        className={`btn w-full gap-3 ${variant === "solid" ? "btn-whatsapp" : "btn-line"}`}
       >
         <MessageCircle size={16} aria-hidden /> {label}
       </a>

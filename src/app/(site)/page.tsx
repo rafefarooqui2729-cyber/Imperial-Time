@@ -4,7 +4,7 @@ import Hero3D from "@/components/three/Hero3D";
 import { HeroIntro, Parallax, Reveal } from "@/components/Motion";
 import ProductCard from "@/components/ProductCard";
 
-import { buildWhatsappLink, getWhatsappNumber } from "@/lib/settings";
+import { buildWhatsappLink, getSiteSettings } from "@/lib/settings";
 import { formatPrice, imageSrcSet } from "@/lib/utils";
 import WhatsAppEnquiry from "@/components/WhatsAppEnquiry";
 
@@ -19,32 +19,36 @@ export default async function Home() {
     ? Promise.resolve({
         featured: [],
         brands: [],
+        categories: [],
         totals: { total: 0 },
       })
     : (async () => {
-        const { getFeaturedProducts, listBrands, listProducts } =
+        const { getFeaturedProducts, listBrands, listCategories, listProducts } =
           await import("@/lib/queries");
 
-        const [featured, brands, totals] = await Promise.all([
+        const [featured, brands, categories, totals] = await Promise.all([
           getFeaturedProducts(6),
           listBrands(),
+          listCategories(),
           listProducts({ pageSize: 1 }),
         ]);
 
-        return { featured, brands, totals };
+        return { featured, brands, categories, totals };
       })();
 
-  const [{ featured, brands, totals }, number] = await Promise.all([
+  const [{ featured, brands, categories, totals }, settings] = await Promise.all([
     dataPromise,
-    getWhatsappNumber(),
+    getSiteSettings(),
   ]);
   // The spotlight is a fourth, distinct piece; never repeat one already shown above.
   const spotlight = featured[3];
+  const number = settings.whatsappNumber;
   const enquiry = buildWhatsappLink(
     number,
-    "Hello, I'd like to make a private enquiry about the Imperial Time Luxe collection.",
+    "Hello Imperial Time Luxe, I'd like to make a private enquiry about the collection.",
   );
   const listedBrands = brands.filter((b) => b.productCount > 0).length || brands.length;
+  const listedCategories = categories.filter((c) => c.productCount > 0).length || categories.length;
 
   return (
     <>
@@ -86,7 +90,7 @@ export default async function Home() {
               </div>
               <div data-hero className="mt-4 sm:mt-6 md:mt-7 lg:mt-8">
                 <p className="max-w-[26rem] text-[0.9rem] leading-[1.55] text-ivory/85 sm:text-base sm:leading-relaxed">
-                  An exceptional collection of timepieces for those who appreciate precision, design, and timeless craftsmanship.
+                  {settings.heroIntro}
                 </p>
                 <div className="mt-5 flex flex-col gap-3 min-[420px]:flex-row min-[420px]:flex-wrap sm:mt-7 sm:gap-4 lg:mt-8">
                   <Link href="/products" className="btn btn-solid">Explore collection</Link>
@@ -119,6 +123,10 @@ export default async function Home() {
               <div className="pb-1">
                 <dt className="eyebrow text-stone">Brands</dt>
                 <dd className="display mt-1.5 text-4xl leading-none sm:text-5xl">{String(listedBrands).padStart(2, "0")}</dd>
+              </div>
+              <div className="pb-1">
+                <dt className="eyebrow text-stone">Collections</dt>
+                <dd className="display mt-1.5 text-4xl leading-none sm:text-5xl">{String(listedCategories).padStart(2, "0")}</dd>
               </div>
             </dl>
           </Reveal>
@@ -166,11 +174,52 @@ export default async function Home() {
         </div>
       </section>
 
+      {/* CATEGORIES */}
+      <section className="section-y bg-paper" aria-labelledby="cats-h">
+        <div className="container-x">
+          <Reveal className="mb-8 grid gap-4 md:grid-cols-12 md:items-end lg:mb-11">
+            <div className="md:col-span-8">
+              <p className="eyebrow text-burgundy">02 — Collections</p>
+              <h2 id="cats-h" className="display mt-3 text-[clamp(2.25rem,4.4vw,3.75rem)]">
+                By <em className="text-burgundy">character</em>
+              </h2>
+            </div>
+            <p className="max-w-sm text-sm leading-relaxed text-stone md:col-span-4">
+              Dive, dress, chronograph or skeleton — begin with the kind of watch you are drawn to.
+            </p>
+          </Reveal>
+          {categories.length === 0 ? (
+            <p className="border-y border-charcoal/15 py-12 text-center text-stone">
+              Categories will appear here as they are added in the admin dashboard.
+            </p>
+          ) : (
+            <ul className="grid gap-px bg-charcoal/15 sm:grid-cols-2 lg:grid-cols-4">
+              {categories.map((c) => (
+                <li key={c.id} className="bg-ivory">
+                  <Link
+                    href={`/products?category=${c.slug}`}
+                    className="group flex min-h-40 flex-col justify-between p-5 transition-colors duration-500 hover:bg-paper sm:p-6"
+                  >
+                    <div className="flex items-start justify-between gap-4">
+                      <h3 className="serif text-2xl leading-tight sm:text-3xl">{c.name}</h3>
+                      <ArrowUpRight size={17} className="shrink-0 text-stone transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" aria-hidden />
+                    </div>
+                    <p className="eyebrow mt-8 text-stone">
+                      {c.productCount} {c.productCount === 1 ? "piece" : "pieces"}
+                    </p>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </section>
+
       {/* BRAND INDEX */}
       <section className="section-y bg-ivory" aria-labelledby="brands-h">
         <div className="container-x grid gap-8 md:grid-cols-12 md:gap-x-8">
           <Reveal className="md:col-span-4 lg:col-span-3">
-            <p className="eyebrow text-burgundy">02 — Brand index</p>
+            <p className="eyebrow text-burgundy">03 — Brand index</p>
             <h2 id="brands-h" className="display mt-3 text-[clamp(2.25rem,4.4vw,3.75rem)]">The Houses</h2>
           </Reveal>
           <div className="md:col-span-8 lg:col-span-9">
@@ -205,7 +254,7 @@ export default async function Home() {
           </Reveal>
           <div className="md:col-span-6 md:col-start-7">
             <Reveal>
-              <p className="eyebrow text-burgundy">03 — Maison</p>
+              <p className="eyebrow text-burgundy">04 — Maison</p>
               <h2 className="display mt-3 text-[clamp(2.25rem,4.4vw,3.75rem)]">
                 The patience <em>behind</em> every second.
               </h2>
@@ -228,7 +277,7 @@ export default async function Home() {
         <section className="on-dark section-y-tight bg-burgundy text-ivory" aria-labelledby="spot-h">
           <div className="container-x grid items-center gap-8 md:grid-cols-12 md:gap-x-8 lg:gap-12">
             <Reveal className="md:col-span-5 md:col-start-1">
-              <p className="eyebrow text-[#d8bc8a]">04 — Featured collection</p>
+              <p className="eyebrow text-[#d8bc8a]">05 — Featured collection</p>
               <h2 id="spot-h" className="display mt-3 text-[clamp(2.25rem,4.4vw,3.75rem)]">{spotlight.name}</h2>
               <p className="eyebrow mt-3 text-ivory/65">{spotlight.brandName}</p>
               {spotlight.description && (
@@ -255,7 +304,7 @@ export default async function Home() {
       <section id="enquiry" className="on-dark section-y bg-charcoal text-ivory" aria-labelledby="enq-h">
         <div className="container-x grid gap-8 md:grid-cols-12 md:items-end md:gap-x-8">
           <Reveal className="md:col-span-7">
-            <p className="eyebrow text-gold">{spotlight ? "05" : "04"} — Private enquiry</p>
+            <p className="eyebrow text-gold">{spotlight ? "06" : "05"} — Private enquiry</p>
             <h2 id="enq-h" className="display mt-3 text-[clamp(2.5rem,5.5vw,5rem)] leading-[0.95]">
               Looking for <em className="text-gold">something</em> specific?
             </h2>

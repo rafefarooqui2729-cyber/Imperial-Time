@@ -1,5 +1,6 @@
 import "server-only";
-import { eq } from "drizzle-orm";
+import { cache } from "react";
+import { eq, inArray } from "drizzle-orm";
 import { headers } from "next/headers";
 import { settings } from "@/db/schema";
 
@@ -30,21 +31,108 @@ export async function setSetting(key: string, value: string): Promise<void> {
     .onConflictDoUpdate({ target: settings.key, set: { value } });
 }
 
-/** Business WhatsApp number (digits only). */
-export async function getWhatsappNumber(): Promise<string> {
-  let stored: string | null = null;
+export type SiteSettings = {
+  /** Digits only, international format. */
+  whatsappNumber: string;
+  contactEmail: string;
+  instagramUrl: string;
+  facebookUrl: string;
+  seoDescription: string;
+  heroIntro: string;
+};
 
-  // Demo mode deliberately avoids all database access.
-  if (!isDemoMode) {
-    try {
-      stored = await getSetting("whatsapp_number");
-    } catch {
-      stored = null;
+const DEFAULT_SEO_DESCRIPTION =
+  "An exceptional collection of timepieces for those who appreciate precision, design, and timeless craftsmanship. Enquire and order via WhatsApp.";
+const DEFAULT_HERO_INTRO =
+  "An exceptional collection of timepieces for those who appreciate precision, design, and timeless craftsmanship.";
+
+const SETTING_KEYS = {
+  whatsapp_number: "whatsappNumber",
+  contact_email: "contactEmail",
+  instagram_url: "instagramUrl",
+  facebook_url: "facebookUrl",
+  seo_description: "seoDescription",
+  hero_intro: "heroIntro",
+} as const;
+
+type SettingKey = keyof typeof SETTING_KEYS;
+
+function defaults(): SiteSettings {
+  return {
+    whatsappNumber: (process.env.WHATSAPP_NUMBER ?? "").replace(/\D/g, ""),
+    contactEmail: (process.env.CONTACT_EMAIL ?? "").trim(),
+    instagramUrl: "",
+    facebookUrl: "",
+    seoDescription: DEFAULT_SEO_DESCRIPTION,
+    heroIntro: DEFAULT_HERO_INTRO,
+  };
+}
+
+/**
+ * All public-site settings in one per-request cached query. Database failures
+ * fall back to environment defaults so the storefront stays readable while the
+ * catalogue itself still surfaces its own error state.
+ */
+export const getSiteSettings = cache(async (): Promise<SiteSettings> => {
+  const result = defaults();
+  if (isDemoMode) return result;
+
+  try {
+    const { db } = await import("@/db");
+    const rows = await db
+      .select({ key: settings.key, value: settings.value })
+      .from(settings)
+      .where(inArray(settings.key, Object.keys(SETTING_KEYS) as SettingKey[]));
+
+    for (const row of rows) {
+      const field = SETTING_KEYS[row.key as SettingKey];
+      if (!field) continue;
+      if (row.key === "whatsapp_number") result.whatsappNumber = row.value.replace(/\D/g, "");
+      else if (row.key === "seo_description") result.seoDescription = row.value.trim() || DEFAULT_SEO_DESCRIPTION;
+      else if (row.key === "hero_intro") result.heroIntro = row.value.trim() || DEFAULT_HERO_INTRO;
+      else result[field] = row.value.trim();
     }
+  } catch {
+    // Keep environment defaults; the catalogue shows its own connection error.
   }
 
-  const raw = stored !== null ? stored : (process.env.WHATSAPP_NUMBER ?? "");
-  return raw.replace(/\D/g, "");
+  return result;
+});
+
+/** Persist the complete settings form in a single transaction. */
+export async function saveSiteSettings(input: {
+  whatsappNumber: string;
+  contactEmail: string;
+  instagramUrl: string;
+  facebookUrl: string;
+  seoDescription: string;
+  heroIntro: string;
+}): Promise<void> {
+  if (isDemoMode) throw new Error("Settings cannot be modified in demo mode");
+  const { db } = await import("@/db");
+
+  const rows: { key: SettingKey; value: string }[] = [
+    { key: "whatsapp_number", value: input.whatsappNumber },
+    { key: "contact_email", value: input.contactEmail },
+    { key: "instagram_url", value: input.instagramUrl },
+    { key: "facebook_url", value: input.facebookUrl },
+    { key: "seo_description", value: input.seoDescription },
+    { key: "hero_intro", value: input.heroIntro },
+  ];
+
+  await db.transaction(async (tx) => {
+    for (const row of rows) {
+      await tx
+        .insert(settings)
+        .values({ key: row.key, value: row.value })
+        .onConflictDoUpdate({ target: settings.key, set: { value: row.value } });
+    }
+  });
+}
+
+/** Business WhatsApp number (digits only). */
+export async function getWhatsappNumber(): Promise<string> {
+  return (await getSiteSettings()).whatsappNumber;
 }
 
 export async function getSiteUrl(): Promise<string> {

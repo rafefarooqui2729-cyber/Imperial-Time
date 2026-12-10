@@ -32,7 +32,13 @@ export default async function BrandsPage() {
             <li key={b.id} className="border-b border-charcoal/20">
               <Link href={`/brands/${b.slug}`} className="group grid gap-3 py-6 transition-all duration-500 hover:pl-3 hover:text-burgundy sm:py-8 md:grid-cols-12 md:items-baseline">
                 <span className="eyebrow text-stone md:col-span-1">{String(i + 1).padStart(2, "0")}</span>
-                <span className="serif break-words text-[clamp(2rem,4.5vw,4rem)] font-light leading-none md:col-span-5">{b.name}</span>
+                <span className="flex items-center gap-4 md:col-span-5">
+                  {b.logoUrl && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={b.logoUrl} alt="" loading="lazy" className="h-12 w-16 shrink-0 object-contain" />
+                  )}
+                  <span className="serif break-words text-[clamp(2rem,4.5vw,4rem)] font-light leading-none">{b.name}</span>
+                </span>
                 <span className="text-sm text-stone md:col-span-5">{b.description}</span>
                 <span className="eyebrow text-stone md:col-span-1 md:text-right">{b.productCount}</span>
               </Link>

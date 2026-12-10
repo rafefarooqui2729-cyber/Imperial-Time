@@ -26,6 +26,7 @@ export function toRow(input: ProductInput, slug: string) {
     price: input.price === null ? null : input.price.toFixed(2),
     description: input.description,
     images: input.images,
+    colors: input.colors,
     model3d: input.model3d,
     specifications: input.specifications,
     availability: input.availability,

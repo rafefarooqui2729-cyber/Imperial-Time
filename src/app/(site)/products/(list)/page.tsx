@@ -14,7 +14,7 @@ export async function generateMetadata({ searchParams }: { searchParams: SP }): 
   const filtered = Object.keys(sp).length > 0;
   return {
     title: "The Collection",
-    description: "Browse the Imperial Time Luxe collection of luxury watches. Search by brand, category and price, then enquire via WhatsApp.",
+    description: "Browse the Imperial Time Luxe collection of luxury watches. Search by brand, category, colour and price, then enquire via WhatsApp.",
     alternates: { canonical: "/products" },
     robots: filtered ? { index: false, follow: true } : undefined,
   };
@@ -24,7 +24,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: SP 
   const sp = await searchParams;
   const isDemoMode = process.env.DEMO_MODE === "true";
 
-  const { result, brands, categories } = isDemoMode
+  const { result, brands, categories, colors } = isDemoMode
     ? {
         result: {
           items: [],
@@ -34,24 +34,27 @@ export default async function ProductsPage({ searchParams }: { searchParams: SP 
         },
         brands: [],
         categories: [],
+        colors: [],
       }
     : await (async () => {
         const {
           listBrands,
           listCategories,
+          listProductColors,
           listProducts,
           parseFilters,
         } = await import("@/lib/queries");
 
         const filters = parseFilters(sp);
 
-        const [result, brands, categories] = await Promise.all([
+        const [result, brands, categories, colors] = await Promise.all([
           listProducts({ ...filters, pageSize: 12 }),
           listBrands(),
           listCategories(),
+          listProductColors(),
         ]);
 
-        return { result, brands, categories };
+        return { result, brands, categories, colors };
       })();
 
   const values: Record<string, string> = {};
@@ -79,6 +82,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: SP 
         <CatalogueFilters
           brands={brands.map((b) => ({ name: b.name, slug: b.slug }))}
           categories={categories.map((c) => ({ name: c.name, slug: c.slug }))}
+          colors={colors.map((c) => ({ name: c.name, slug: c.slug }))}
           values={values}
         />
       </section>
@@ -97,7 +101,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: SP 
             )}
           </div>
         ) : (
-          <ul className="grid gap-x-8 gap-y-12 sm:grid-cols-2 lg:grid-cols-3 lg:gap-y-14 lg:[&>li:nth-child(3n+2)]:mt-14">
+          <ul className="grid grid-cols-2 gap-x-4 gap-y-9 sm:gap-x-6 sm:gap-y-12 md:grid-cols-3 lg:gap-x-8 lg:gap-y-16 xl:grid-cols-4">
             {result.items.map((p, i) => (
               <li key={p.id}>
                 <Reveal y={24}>

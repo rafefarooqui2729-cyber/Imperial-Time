@@ -54,6 +54,8 @@ export const products = pgTable(
     description: text("description").notNull().default(""),
     /** Ordered list of image URLs. Index 0 is the primary image. */
     images: jsonb("images").$type<string[]>().notNull().default([]),
+    /** Colour slugs from src/lib/colors.ts. Empty = no colour specified. */
+    colors: jsonb("colors").$type<string[]>().notNull().default([]),
     /** Optional GLB url. "dev:placeholder" = clearly-labelled development model. */
     model3d: text("model_3d"),
     specifications: jsonb("specifications").$type<Spec[]>().notNull().default([]),

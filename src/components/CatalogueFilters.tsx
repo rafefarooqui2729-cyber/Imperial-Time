@@ -9,11 +9,13 @@ type Opt = { name: string; slug: string };
 export default function CatalogueFilters({
   brands,
   categories,
+  colors = [],
   values,
   hideBrand = false,
 }: {
   brands: Opt[];
   categories: Opt[];
+  colors?: Opt[];
   values: Record<string, string>;
   hideBrand?: boolean;
 }) {
@@ -84,6 +86,17 @@ export default function CatalogueFilters({
               ))}
             </select>
           </div>
+          {colors.length > 0 && (
+            <div>
+              <label htmlFor="f-color" className="label">Colour</label>
+              <select id="f-color" name="color" defaultValue={values.color ?? ""} className="field" onChange={(e) => push(e.currentTarget.form!)}>
+                <option value="">All colours</option>
+                {colors.map((c) => (
+                  <option key={c.slug} value={c.slug}>{c.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
           <div>
             <label htmlFor="f-av" className="label">Availability</label>
             <select id="f-av" name="availability" defaultValue={values.availability ?? "all"} className="field" onChange={(e) => push(e.currentTarget.form!)}>
@@ -111,7 +124,7 @@ export default function CatalogueFilters({
               <input id="f-max" name="max" type="number" min={0} inputMode="numeric" defaultValue={values.max} className="field" placeholder="Any" />
             </div>
           </div>
-          <div className="flex items-end gap-4 sm:col-span-2 lg:col-span-2">
+          <div className="flex items-end gap-4 sm:col-span-2 lg:col-span-3">
             <button type="submit" className="btn btn-solid flex-1">Apply</button>
             {active > 0 && (
               <button type="button" className="eyebrow link-u pb-3" onClick={() => start(() => router.push(pathname))}>

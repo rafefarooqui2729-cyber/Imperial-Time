@@ -3,9 +3,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import ProductMedia from "@/components/ProductMedia";
 import ProductCard from "@/components/ProductCard";
+import { ColorChips } from "@/components/ColorSwatches";
 import WhatsAppEnquiry from "@/components/WhatsAppEnquiry";
 import { buildWhatsappLink, getSiteUrl, getWhatsappNumber } from "@/lib/settings";
 import { CURRENCY, availabilityLabel, formatPrice, truncate } from "@/lib/utils";
+import { colorName } from "@/lib/colors";
 
 export const dynamic = "force-dynamic";
 
@@ -61,9 +63,11 @@ export default async function ProductPage({ params }: Props) {
 
   const url = `${site}/products/${p.slug}`;
   const message =
-    `Hello, I'm interested in the ${p.brandName} ${p.name}. Could you please share more information about availability and details?\n\n` +
+    `Hello Imperial Time Luxe, I am interested in the ${p.brandName} ${p.name}. Please share more details and availability.\n\n` +
     `Product: ${p.brandName} ${p.name}\n` +
     (p.reference ? `Reference: ${p.reference}\n` : "") +
+    `Price: ${formatPrice(p.price)}\n` +
+    `Availability: ${availabilityLabel(p)}\n` +
     `Link: ${url}`;
   const wa = buildWhatsappLink(number, message);
 
@@ -78,6 +82,7 @@ export default async function ProductPage({ params }: Props) {
   if (p.description) jsonLd.description = p.description;
   if (p.images.length) jsonLd.image = p.images.map(abs);
   if (p.reference) jsonLd.sku = p.reference;
+  if (p.colors.length) jsonLd.color = p.colors.map(colorName);
   if (p.price !== null && p.availability !== "on_request") {
     jsonLd.offers = {
       "@type": "Offer",
@@ -121,6 +126,12 @@ export default async function ProductPage({ params }: Props) {
                 <p className="mt-2 text-sm text-stone">
                   <Link href={`/products?category=${p.categorySlug}`} className="link-u">{p.categoryName}</Link>
                 </p>
+              )}
+              {p.colors.length > 0 && (
+                <div className="mt-5">
+                  <p className="eyebrow mb-2.5 text-stone">Available colours</p>
+                  <ColorChips colors={p.colors} />
+                </div>
               )}
 
               <div className="mt-8 flex flex-wrap items-baseline justify-between gap-3 border-y border-charcoal/15 py-6">
@@ -176,7 +187,7 @@ export default async function ProductPage({ params }: Props) {
           <h2 id="rel-h" className="display mb-10 text-4xl sm:mb-12 sm:text-5xl lg:text-6xl">
             Related <em className="text-burgundy">pieces</em>
           </h2>
-          <ul className="grid gap-x-8 gap-y-12 sm:grid-cols-2 lg:grid-cols-4">
+          <ul className="grid grid-cols-2 gap-x-4 gap-y-9 sm:gap-x-6 sm:gap-y-12 md:grid-cols-4 lg:gap-x-8">
             {related.map((r) => (
               <li key={r.id}>
                 <ProductCard product={r} sizes="(min-width: 1024px) 25vw, 50vw" />

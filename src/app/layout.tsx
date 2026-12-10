@@ -9,22 +9,22 @@ import "@fontsource-variable/inter";
 import "./globals.css";
 import SiteLoader from "@/components/loading/SiteLoader";
 import { SITE_NAME } from "@/lib/utils";
-import { getSiteUrl } from "@/lib/settings";
+import { getSiteSettings, getSiteUrl } from "@/lib/settings";
 
 export async function generateMetadata(): Promise<Metadata> {
+  const [siteUrl, settings] = await Promise.all([getSiteUrl(), getSiteSettings()]);
   return {
-  metadataBase: new URL(await getSiteUrl()),
+  metadataBase: new URL(siteUrl),
   title: {
     default: `${SITE_NAME} — Luxury Watch Catalogue`,
     template: `%s — ${SITE_NAME}`,
   },
-  description:
-    "An exceptional collection of timepieces for those who appreciate precision, design, and timeless craftsmanship. Enquire and order via WhatsApp.",
+  description: settings.seoDescription,
   openGraph: {
     type: "website",
     siteName: SITE_NAME,
     title: `${SITE_NAME} — Luxury Watch Catalogue`,
-    description: "An exceptional collection of timepieces. Enquire and order via WhatsApp.",
+    description: settings.seoDescription,
     images: ["/images/hero-poster.jpg"],
   },
   twitter: { card: "summary_large_image" },

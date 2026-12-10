@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isColorSlug } from "@/lib/colors";
 
 export const slugRegex = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -46,6 +47,11 @@ export const productInput = z.object({
     .transform((v) => (v === "" || v === null || v === undefined ? null : v)),
   description: z.string().trim().max(6000).default(""),
   images: z.array(mediaUrl).max(12).default([]),
+  colors: z
+    .array(z.string().trim().max(40))
+    .max(12)
+    .default([])
+    .transform((arr) => [...new Set(arr.filter(isColorSlug))]),
   model3d: z
     .string()
     .trim()
@@ -91,7 +97,7 @@ export const taxonomyInput = z.object({
     .optional()
     .or(z.literal("").transform(() => undefined)),
   description: z.string().trim().max(2000).default(""),
-  logoUrl: optionalText(500),
+  logoUrl: mediaUrl.nullish().transform((v) => (v ? v : null)),
 });
 
 export const loginInput = z.object({
@@ -99,10 +105,28 @@ export const loginInput = z.object({
   password: z.string().min(1).max(200),
 });
 
+const optionalHttpsUrl = z
+  .string()
+  .trim()
+  .max(500)
+  .refine(
+    (v) => v === "" || /^https:\/\/[^\s"'<>]+$/i.test(v),
+    "Use a full https:// URL, or leave the field empty",
+  );
+
 export const settingsInput = z.object({
   whatsappNumber: z
     .string()
     .trim()
     .transform((v) => v.replace(/[\s+()-]/g, ""))
     .refine((v) => v === "" || /^\d{7,15}$/.test(v), "Use international format, digits only (7–15 digits)"),
+  contactEmail: z
+    .string()
+    .trim()
+    .max(200)
+    .refine((v) => v === "" || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), "Enter a valid email address, or leave empty"),
+  instagramUrl: optionalHttpsUrl,
+  facebookUrl: optionalHttpsUrl,
+  seoDescription: z.string().trim().max(320).default(""),
+  heroIntro: z.string().trim().max(400).default(""),
 });

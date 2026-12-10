@@ -1,5 +1,7 @@
 export const SITE_NAME = "Imperial Time Luxe";
-export const CURRENCY = process.env.NEXT_PUBLIC_CURRENCY || "USD";
+
+/** Prices are stored as plain rupee amounts; the display currency is Indian Rupees. */
+export const CURRENCY = "INR";
 
 /** Live slug-field sanitiser: keeps a trailing hyphen so typing remains natural. */
 export function slugInput(input: string): string {
@@ -24,19 +26,22 @@ export function slugify(input: string): string {
 export function formatPrice(price: number | null | undefined): string {
   if (price === null || price === undefined) return "Price on request";
   try {
-    return new Intl.NumberFormat("en-US", {
+    return new Intl.NumberFormat("en-IN", {
       style: "currency",
       currency: CURRENCY,
+      minimumFractionDigits: 0,
       maximumFractionDigits: 0,
     }).format(price);
   } catch {
-    return `${CURRENCY} ${Math.round(price).toLocaleString("en-US")}`;
+    return `₹${Math.round(price).toLocaleString("en-IN")}`;
   }
 }
 
 /** Uploaded media is stored as `<uuid>-1600.webp` with `-480` and `-960` siblings. */
 export function imageSrcSet(url: string): string | undefined {
-  const m = url.match(/^(\/api\/media\/[a-f0-9-]{36})-1600\.webp$/);
+  const m = url.match(
+    /^((?:\/api\/media\/|https:\/\/[a-z0-9-]+\.public\.blob\.vercel-storage\.com\/media\/)[a-f0-9-]{36})-1600\.webp$/,
+  );
   if (!m) return undefined;
   return `${m[1]}-480.webp 480w, ${m[1]}-960.webp 960w, ${m[1]}-1600.webp 1600w`;
 }
@@ -50,4 +55,10 @@ export function availabilityLabel(p: { soldOut: boolean; availability: string })
 
 export function truncate(s: string, n: number): string {
   return s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s;
+}
+
+/** Only allow absolute HTTPS links in rendered social/config links. */
+export function safeHttpsUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  return /^https:\/\/[^\s"'<>]+$/i.test(url) ? url : null;
 }

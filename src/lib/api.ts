@@ -28,6 +28,11 @@ function pgCode(e: unknown): string | undefined {
   return err?.code ?? err?.cause?.code;
 }
 
+function pgConstraint(e: unknown): string | undefined {
+  const err = e as { constraint?: string; cause?: { constraint?: string } };
+  return err?.constraint ?? err?.cause?.constraint;
+}
+
 export function handleError(e: unknown) {
   if (e instanceof ZodError) {
     const first = e.issues[0];
@@ -35,7 +40,16 @@ export function handleError(e: unknown) {
   }
   const code = pgCode(e);
   if (code === "23505") return apiError(409, "That name or slug is already in use.");
-  if (code === "23503") return apiError(409, "This item is still referenced by other records.");
+  if (code === "23503") {
+    const constraint = pgConstraint(e);
+    if (constraint === "products_brand_id_brands_id_fk") {
+      return apiError(400, "Selected brand does not exist. Choose an existing brand.");
+    }
+    if (constraint === "products_category_id_categories_id_fk") {
+      return apiError(400, "Selected category does not exist. Choose an existing category or leave it empty.");
+    }
+    return apiError(409, "This item is still referenced by other records.");
+  }
   console.error("[api]", e);
   return apiError(500, "Unexpected server error");
 }

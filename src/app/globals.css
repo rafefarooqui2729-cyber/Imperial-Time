@@ -108,6 +108,16 @@ body:has(#site-error) header {
   background: var(--color-burgundy-deep);
   border-color: var(--color-burgundy-deep);
 }
+.btn-whatsapp {
+  background: #25d366;
+  color: #0b1f14;
+  border: 1px solid #25d366;
+}
+.btn-whatsapp:hover {
+  background: #1eb85a;
+  border-color: #1eb85a;
+  color: #0b1f14;
+}
 .btn-line {
   border: 1px solid currentColor;
 }

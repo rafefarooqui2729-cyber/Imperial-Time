@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
 import { ArrowDown, ArrowUp, Plus, Star, Trash2, Upload } from "lucide-react";
+import { PRODUCT_COLORS } from "@/lib/colors";
 import { slugInput, slugify } from "@/lib/utils";
-import { apiRequest } from "./api";
+import { apiRequest, uploadFile } from "./api";
 
 export type ProductFormValues = {
   id?: number;
@@ -18,6 +19,7 @@ export type ProductFormValues = {
   description: string;
   images: string[];
   model3d: string;
+  colors: string[];
   specifications: { label: string; value: string }[];
   availability: string;
   soldOut: boolean;
@@ -34,6 +36,7 @@ export const emptyProduct: ProductFormValues = {
   description: "",
   images: [],
   model3d: "",
+  colors: [],
   specifications: [],
   availability: "available",
   soldOut: false,
@@ -41,20 +44,6 @@ export const emptyProduct: ProductFormValues = {
 };
 
 type Opt = { id: number; name: string };
-
-async function upload(file: File, kind: "image" | "model", onUnauthorized: () => void): Promise<string> {
-  const fd = new FormData();
-  fd.set("file", file);
-  fd.set("kind", kind);
-  const res = await fetch("/api/admin/upload", { method: "POST", body: fd });
-  const data = await res.json().catch(() => ({}));
-  if (res.status === 401) {
-    onUnauthorized();
-    throw new Error("Session expired");
-  }
-  if (!res.ok) throw new Error(data.error ?? "Upload failed");
-  return data.url as string;
-}
 
 export default function ProductForm({
   initial,
@@ -83,7 +72,7 @@ export default function ProductForm({
       const urls: string[] = [];
       for (const f of Array.from(files)) {
         if (f.size > 12 * 1024 * 1024) throw new Error(`${f.name} exceeds 12 MB`);
-        urls.push(await upload(f, "image", () => router.replace("/admin/login")));
+        urls.push(await uploadFile(f, "image"));
       }
       setV((s) => ({ ...s, images: [...s.images, ...urls].slice(0, 12) }));
     } catch (e) {
@@ -100,7 +89,7 @@ export default function ProductForm({
     setError(null);
     setUploading(true);
     try {
-      set("model3d", await upload(f, "model", () => router.replace("/admin/login")));
+      set("model3d", await uploadFile(f, "model"));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Upload failed");
     } finally {
@@ -133,6 +122,7 @@ export default function ProductForm({
       description: v.description,
       images: v.images,
       model3d: v.model3d.trim() || null,
+      colors: v.colors,
       specifications: v.specifications.filter((s) => s.label.trim() && s.value.trim()),
       availability: v.availability,
       soldOut: v.soldOut,
@@ -141,7 +131,7 @@ export default function ProductForm({
     try {
       if (editing) await apiRequest(`/api/admin/products/${initial.id}`, "PUT", body);
       else await apiRequest("/api/admin/products", "POST", body);
-      router.push("/admin/products");
+      router.push(`/admin/products?saved=${editing ? "updated" : "created"}`);
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Save failed");
@@ -196,8 +186,9 @@ export default function ProductForm({
             </select>
           </div>
           <div>
-            <label className="label" htmlFor="price">Price (leave empty for “price on request”)</label>
+            <label className="label" htmlFor="price">Price in ₹ (leave empty for “price on request”)</label>
             <input id="price" className="field" type="number" min={0} step="0.01" inputMode="decimal" value={v.price} onChange={(e) => set("price", e.target.value)} />
+            <p className="mt-1 text-xs text-stone">Amount in Indian Rupees. Displayed with Indian digit grouping, e.g. ₹1,25,000.</p>
           </div>
           <div>
             <label className="label" htmlFor="availability">Availability</label>
@@ -207,6 +198,35 @@ export default function ProductForm({
               <option value="on_request">Available on request</option>
             </select>
           </div>
+          <fieldset className="sm:col-span-2">
+            <legend className="label">Colour options</legend>
+            <div className="mt-1 flex flex-wrap gap-x-5 gap-y-2.5">
+              {PRODUCT_COLORS.map((c) => (
+                <label key={c.slug} className="flex min-h-9 cursor-pointer items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 accent-[#5b1a25]"
+                    checked={v.colors.includes(c.slug)}
+                    onChange={(e) =>
+                      set(
+                        "colors",
+                        e.target.checked ? [...v.colors, c.slug] : v.colors.filter((s) => s !== c.slug),
+                      )
+                    }
+                  />
+                  <span
+                    aria-hidden
+                    className="inline-block h-3 w-3 rounded-full ring-1 ring-inset ring-charcoal/25"
+                    style={{ backgroundColor: c.hex }}
+                  />
+                  {c.name}
+                </label>
+              ))}
+            </div>
+            <p className="mt-2 text-xs leading-relaxed text-stone">
+              Select only colours this watch is genuinely available in. Leave all unchecked if the colour is not confirmed.
+            </p>
+          </fieldset>
         </div>
 
         <div>

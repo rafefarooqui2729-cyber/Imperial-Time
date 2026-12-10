@@ -3,6 +3,7 @@ import { cache } from "react";
 import { and, asc, desc, eq, gte, ilike, lte, ne, or, sql, count, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { brands, categories, products, type Spec } from "@/db/schema";
+import { PRODUCT_COLORS, isColorSlug } from "@/lib/colors";
 
 export type ProductItem = {
   id: number;
@@ -18,6 +19,7 @@ export type ProductItem = {
   price: number | null;
   description: string;
   images: string[];
+  colors: string[];
   model3d: string | null;
   specifications: Spec[];
   availability: string;
@@ -41,6 +43,7 @@ const productColumns = {
   price: products.price,
   description: products.description,
   images: products.images,
+  colors: products.colors,
   model3d: products.model3d,
   specifications: products.specifications,
   availability: products.availability,
@@ -65,6 +68,7 @@ export type ProductFilters = {
   q?: string;
   brand?: string;
   category?: string;
+  color?: string;
   minPrice?: number;
   maxPrice?: number;
   availability?: "available" | "sold_out" | "all";
@@ -87,6 +91,7 @@ export async function listProducts(f: ProductFilters = {}) {
   }
   if (f.brand) conds.push(eq(brands.slug, f.brand));
   if (f.category) conds.push(eq(categories.slug, f.category));
+  if (f.color) conds.push(sql`${products.colors} @> ${JSON.stringify([f.color])}::jsonb`);
   if (f.minPrice !== undefined) conds.push(gte(products.price, String(f.minPrice)));
   if (f.maxPrice !== undefined) conds.push(lte(products.price, String(f.maxPrice)));
   if (f.availability === "available") conds.push(eq(products.soldOut, false));
@@ -195,17 +200,36 @@ export const getBrandBySlug = cache(async (slug: string) => {
   return rows[0] ?? null;
 });
 
+/** Colours at least one product is genuinely available in, in palette order. */
+export async function listProductColors() {
+  const rows = await db.select({ colors: products.colors }).from(products);
+  const present = new Set<string>();
+  for (const row of rows) for (const slug of row.colors ?? []) present.add(slug);
+  return PRODUCT_COLORS.filter((c) => present.has(c.slug)).map(({ name, slug }) => ({ name, slug }));
+}
+
 export async function getDashboardStats() {
-  const [totals] = await db
-    .select({
-      total: count(),
-      available: sql<number>`count(*) filter (where ${products.soldOut} = false)::int`,
-      soldOut: sql<number>`count(*) filter (where ${products.soldOut} = true)::int`,
-      featured: sql<number>`count(*) filter (where ${products.featured} = true)::int`,
-    })
-    .from(products);
-  const recent = await baseSelect().orderBy(desc(products.createdAt)).limit(6);
-  return { ...totals, recent: recent.map(map) };
+  const [[totals], [brandTotals], [categoryTotals], recent, recentUpdated] = await Promise.all([
+    db
+      .select({
+        total: count(),
+        available: sql<number>`count(*) filter (where ${products.soldOut} = false)::int`,
+        soldOut: sql<number>`count(*) filter (where ${products.soldOut} = true)::int`,
+        featured: sql<number>`count(*) filter (where ${products.featured} = true)::int`,
+      })
+      .from(products),
+    db.select({ n: count() }).from(brands),
+    db.select({ n: count() }).from(categories),
+    baseSelect().orderBy(desc(products.createdAt), desc(products.id)).limit(6),
+    baseSelect().orderBy(desc(products.updatedAt), desc(products.id)).limit(5),
+  ]);
+  return {
+    ...totals,
+    totalBrands: brandTotals?.n ?? 0,
+    totalCategories: categoryTotals?.n ?? 0,
+    recent: recent.map(map),
+    recentUpdated: recentUpdated.map(map),
+  };
 }
 
 export async function allProductSlugs() {
@@ -225,10 +249,12 @@ export function parseFilters(sp: Record<string, string | string[] | undefined>):
   };
   const sort = one("sort");
   const av = one("availability");
+  const color = one("color")?.toLowerCase();
   return {
     q: one("q")?.slice(0, 100),
     brand: one("brand")?.slice(0, 100),
     category: one("category")?.slice(0, 100),
+    color: color && isColorSlug(color) ? color : undefined,
     minPrice: num("min"),
     maxPrice: num("max"),
     availability: av === "available" || av === "sold_out" ? av : "all",

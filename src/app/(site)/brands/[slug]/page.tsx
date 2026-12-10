@@ -42,6 +42,7 @@ export default async function BrandPage({ params, searchParams }: Props) {
   const {
     getBrandBySlug,
     listCategories,
+    listProductColors,
     listProducts,
     parseFilters,
   } = await import("@/lib/queries");
@@ -51,9 +52,10 @@ export default async function BrandPage({ params, searchParams }: Props) {
 
   const filters = parseFilters(sp);
 
-  const [result, categories] = await Promise.all([
+  const [result, categories, colors] = await Promise.all([
     listProducts({ ...filters, brand: brand.slug, pageSize: 12 }),
     listCategories(),
+    listProductColors(),
   ]);
   const values: Record<string, string> = {};
   for (const [k, v] of Object.entries(sp)) {
@@ -68,12 +70,18 @@ export default async function BrandPage({ params, searchParams }: Props) {
           <Link href="/brands" className="link-u">Brand index</Link> <span aria-hidden>/</span> {brand.name}
         </nav>
         <div className="grid gap-6 md:grid-cols-12 md:gap-8">
-          <h1 className="display break-words text-[clamp(2.5rem,7.5vw,6.25rem)] md:col-span-8">{brand.name}</h1>
+          <div className="flex flex-wrap items-center gap-5 md:col-span-8">
+            {brand.logoUrl && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={brand.logoUrl} alt={`${brand.name} logo`} className="h-16 w-24 shrink-0 object-contain sm:h-20 sm:w-28" />
+            )}
+            <h1 className="display break-words text-[clamp(2.5rem,7.5vw,6.25rem)]">{brand.name}</h1>
+          </div>
           {brand.description && <p className="self-end leading-relaxed text-stone md:col-span-4">{brand.description}</p>}
         </div>
       </header>
       <section className="container-x border-y border-charcoal/15 py-6 sm:py-8" aria-label="Filters">
-        <CatalogueFilters brands={[]} hideBrand categories={categories.map((c) => ({ name: c.name, slug: c.slug }))} values={values} />
+        <CatalogueFilters brands={[]} hideBrand categories={categories.map((c) => ({ name: c.name, slug: c.slug }))} colors={colors} values={values} />
       </section>
       <section className="container-x section-y-tight">
         {result.items.length === 0 ? (
@@ -83,7 +91,7 @@ export default async function BrandPage({ params, searchParams }: Props) {
             <Link href="/products" className="btn btn-line mt-8">Browse the collection</Link>
           </div>
         ) : (
-          <ul className="grid gap-x-8 gap-y-12 sm:grid-cols-2 lg:grid-cols-3 lg:gap-y-14">
+          <ul className="grid grid-cols-2 gap-x-4 gap-y-9 sm:gap-x-6 sm:gap-y-12 md:grid-cols-3 lg:gap-x-8 lg:gap-y-16 xl:grid-cols-4">
             {result.items.map((p) => (
               <li key={p.id}>
                 <ProductCard product={p} />
