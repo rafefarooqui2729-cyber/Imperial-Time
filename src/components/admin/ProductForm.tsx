@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
-import { ArrowDown, ArrowUp, Plus, Star, Trash2, Upload } from "lucide-react";
-import { PRODUCT_COLORS } from "@/lib/colors";
-import { slugInput, slugify } from "@/lib/utils";
+import { ArrowDown, ArrowUp, Pencil, Plus, Star, Trash2, Upload } from "lucide-react";
+import { PRODUCT_COLORS, resolveColors, type ColorOption } from "@/lib/colors";
+import { MAX_PRODUCT_IMAGES, mergeUniqueProductImages, slugInput, slugify } from "@/lib/utils";
 import { apiRequest, uploadFile } from "./api";
 
 export type ProductFormValues = {
@@ -20,6 +20,7 @@ export type ProductFormValues = {
   images: string[];
   model3d: string;
   colors: string[];
+  colorImages: Record<string, string>;
   specifications: { label: string; value: string }[];
   availability: string;
   soldOut: boolean;
@@ -37,6 +38,7 @@ export const emptyProduct: ProductFormValues = {
   images: [],
   model3d: "",
   colors: [],
+  colorImages: {},
   specifications: [],
   availability: "available",
   soldOut: false,
@@ -45,39 +47,190 @@ export const emptyProduct: ProductFormValues = {
 
 type Opt = { id: number; name: string };
 
+function normalizeInitialFormValues(initial: ProductFormValues): ProductFormValues {
+  const allowedColors = new Set(initial.colors);
+  const colorImages: Record<string, string> = {};
+  for (const [slug, url] of Object.entries(initial.colorImages ?? {})) {
+    if (allowedColors.has(slug) && url) colorImages[slug] = url;
+  }
+  return {
+    ...initial,
+    images: mergeUniqueProductImages(initial.images, colorImages),
+    colorImages,
+  };
+}
+
 export default function ProductForm({
   initial,
   brands,
   categories,
+  colors = PRODUCT_COLORS,
 }: {
   initial: ProductFormValues;
   brands: Opt[];
   categories: Opt[];
+  colors?: ColorOption[];
 }) {
   const router = useRouter();
-  const [v, setV] = useState<ProductFormValues>(initial);
+  const [v, setV] = useState<ProductFormValues>(() => normalizeInitialFormValues(initial));
+  const [palette, setPalette] = useState<ColorOption[]>(() => colors);
+  const [addingColor, setAddingColor] = useState(false);
+  const [customName, setCustomName] = useState("");
+  const [customHex, setCustomHex] = useState("#1f3252");
+  const [editingColorId, setEditingColorId] = useState<number | null>(null);
+  const [editColorName, setEditColorName] = useState("");
+  const [editColorHex, setEditColorHex] = useState("#1f3252");
+  const [colorBusy, setColorBusy] = useState(false);
+  const [colorError, setColorError] = useState<string | null>(null);
+  const [colorNotice, setColorNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const latestValuesRef = useRef(v);
+  const uploadingLock = useRef(false);
   const imgInput = useRef<HTMLInputElement>(null);
   const editing = initial.id !== undefined;
 
-  const set = <K extends keyof ProductFormValues>(k: K, val: ProductFormValues[K]) => setV((s) => ({ ...s, [k]: val }));
+  const pickerHex = (raw: string) =>
+    /^#[0-9a-fA-F]{6}$/.test(raw.trim()) ? raw.trim().toLowerCase() : "#1f3252";
+
+  async function handleAddCustomColor() {
+    if (colorBusy) return;
+    setColorError(null);
+    setColorNotice(null);
+    const name = customName.trim();
+    const hex = customHex.trim();
+    if (name.length < 2) {
+      setColorError("Colour name must be at least 2 characters.");
+      return;
+    }
+    if (!/^#[0-9a-fA-F]{6}$/.test(hex)) {
+      setColorError("HEX colour must use #RRGGBB format, e.g. #34383D.");
+      return;
+    }
+    setColorBusy(true);
+    try {
+      const created = await apiRequest<ColorOption>("/api/admin/colors", "POST", { name, hex });
+      setPalette((prev) =>
+        prev.some((c) => c.slug === created.slug) ? prev : [...prev, created],
+      );
+      updateValues((s) =>
+        s.colors.includes(created.slug) ? s : { ...s, colors: [...s.colors, created.slug] },
+      );
+      setCustomName("");
+      setCustomHex("#1f3252");
+      setAddingColor(false);
+      setColorNotice(`Added "${created.name}" and selected it for this product.`);
+    } catch (err) {
+      setColorError(err instanceof Error ? err.message : "Could not add custom colour");
+    } finally {
+      setColorBusy(false);
+    }
+  }
+
+  async function handleSaveColorEdit(id: number) {
+    if (colorBusy) return;
+    setColorError(null);
+    setColorNotice(null);
+    const name = editColorName.trim();
+    const hex = editColorHex.trim();
+    if (name.length < 2) {
+      setColorError("Colour name must be at least 2 characters.");
+      return;
+    }
+    if (!/^#[0-9a-fA-F]{6}$/.test(hex)) {
+      setColorError("HEX colour must use #RRGGBB format, e.g. #34383D.");
+      return;
+    }
+    setColorBusy(true);
+    try {
+      const updated = await apiRequest<ColorOption>(`/api/admin/colors/${id}`, "PUT", { name, hex });
+      setPalette((prev) =>
+        prev.map((item) =>
+          item.id === id ? { ...item, name: updated.name, hex: updated.hex } : item,
+        ),
+      );
+      setEditingColorId(null);
+      setColorNotice(`Updated "${updated.name}" (slug /${updated.slug} unchanged).`);
+    } catch (err) {
+      setColorError(err instanceof Error ? err.message : "Could not update custom colour");
+    } finally {
+      setColorBusy(false);
+    }
+  }
+
+  const updateValues = (
+    updater: ProductFormValues | ((prev: ProductFormValues) => ProductFormValues),
+  ) => {
+    const next =
+      typeof updater === "function" ? updater(latestValuesRef.current) : updater;
+    latestValuesRef.current = next;
+    setV(next);
+  };
+
+  const set = <K extends keyof ProductFormValues>(k: K, val: ProductFormValues[K]) =>
+    updateValues((s) => ({ ...s, [k]: val }));
 
   async function onImages(files: FileList | null) {
     if (!files?.length) return;
+    if (uploadingLock.current || uploading) {
+      if (imgInput.current) imgInput.current.value = "";
+      return;
+    }
     setError(null);
+    const currentUnique = mergeUniqueProductImages(
+      latestValuesRef.current.images,
+      latestValuesRef.current.colorImages,
+    );
+    const remaining = MAX_PRODUCT_IMAGES - currentUnique.length;
+    if (remaining <= 0) {
+      if (imgInput.current) imgInput.current.value = "";
+      setError(
+        `Maximum of ${MAX_PRODUCT_IMAGES} unique images per product reached. Remove an existing image before uploading another.`,
+      );
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    const selected = Array.from(files);
+    if (selected.length > remaining) {
+      if (imgInput.current) imgInput.current.value = "";
+      setError(
+        `Only ${remaining} image ${remaining === 1 ? "slot is" : "slots are"} available (maximum ${MAX_PRODUCT_IMAGES} unique images per product).`,
+      );
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    for (const f of selected) {
+      if (f.size > 12 * 1024 * 1024) {
+        if (imgInput.current) imgInput.current.value = "";
+        setError(`${f.name} exceeds 12 MB`);
+        return;
+      }
+    }
+    uploadingLock.current = true;
     setUploading(true);
     try {
       const urls: string[] = [];
-      for (const f of Array.from(files)) {
-        if (f.size > 12 * 1024 * 1024) throw new Error(`${f.name} exceeds 12 MB`);
+      for (const f of selected) {
         urls.push(await uploadFile(f, "image"));
       }
-      setV((s) => ({ ...s, images: [...s.images, ...urls].slice(0, 12) }));
+      const latest = latestValuesRef.current;
+      const merged = mergeUniqueProductImages([...latest.images, ...urls], latest.colorImages);
+      if (merged.length > MAX_PRODUCT_IMAGES) {
+        setError(
+          `Maximum of ${MAX_PRODUCT_IMAGES} unique images per product reached. Remove an existing image before uploading another.`,
+        );
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
+      updateValues({
+        ...latest,
+        images: merged,
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Upload failed");
     } finally {
+      uploadingLock.current = false;
       setUploading(false);
       if (imgInput.current) imgInput.current.value = "";
     }
@@ -86,19 +239,22 @@ export default function ProductForm({
   async function onModel(files: FileList | null) {
     const f = files?.[0];
     if (!f) return;
+    if (uploadingLock.current || uploading) return;
     setError(null);
+    uploadingLock.current = true;
     setUploading(true);
     try {
       set("model3d", await uploadFile(f, "model"));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Upload failed");
     } finally {
+      uploadingLock.current = false;
       setUploading(false);
     }
   }
 
   const move = (i: number, d: -1 | 1) =>
-    setV((s) => {
+    updateValues((s) => {
       const arr = [...s.images];
       const j = i + d;
       if (j < 0 || j >= arr.length) return s;
@@ -106,12 +262,69 @@ export default function ProductForm({
       return { ...s, images: arr };
     });
 
+  async function onColorImage(slug: string, input: HTMLInputElement) {
+    const f = input.files?.[0];
+    if (!f) return;
+    if (uploadingLock.current || uploading) {
+      input.value = "";
+      return;
+    }
+    setError(null);
+    const currentUnique = mergeUniqueProductImages(
+      latestValuesRef.current.images,
+      latestValuesRef.current.colorImages,
+    );
+    if (currentUnique.length >= MAX_PRODUCT_IMAGES) {
+      input.value = "";
+      setError(
+        `Maximum of ${MAX_PRODUCT_IMAGES} unique images per product reached. Remove an existing image before uploading a new colour image, or select one from your existing images.`,
+      );
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    if (f.size > 12 * 1024 * 1024) {
+      input.value = "";
+      setError(`${f.name} exceeds 12 MB`);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    uploadingLock.current = true;
+    setUploading(true);
+    try {
+      const url = await uploadFile(f, "image");
+      const latest = latestValuesRef.current;
+      const nextImages = mergeUniqueProductImages([...latest.images, url], latest.colorImages);
+      if (nextImages.length > MAX_PRODUCT_IMAGES) {
+        setError(`Maximum of ${MAX_PRODUCT_IMAGES} unique images per product reached.`);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
+      updateValues({
+        ...latest,
+        images: nextImages,
+        colorImages: { ...latest.colorImages, [slug]: url },
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Upload failed");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } finally {
+      uploadingLock.current = false;
+      setUploading(false);
+      input.value = "";
+    }
+  }
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
     if (!v.name.trim()) return setError("Product name is required");
     if (!v.brandId) return setError("Select a brand");
     setBusy(true);
+    const activeColorSet = new Set(v.colors);
+    const cleanedColorImages: Record<string, string> = {};
+    for (const [slug, url] of Object.entries(v.colorImages)) {
+      if (activeColorSet.has(slug) && url) cleanedColorImages[slug] = url;
+    }
     const body = {
       name: v.name,
       slug: v.slug || undefined,
@@ -123,6 +336,7 @@ export default function ProductForm({
       images: v.images,
       model3d: v.model3d.trim() || null,
       colors: v.colors,
+      colorImages: cleanedColorImages,
       specifications: v.specifications.filter((s) => s.label.trim() && s.value.trim()),
       availability: v.availability,
       soldOut: v.soldOut,
@@ -201,31 +415,306 @@ export default function ProductForm({
           <fieldset className="sm:col-span-2">
             <legend className="label">Colour options</legend>
             <div className="mt-1 flex flex-wrap gap-x-5 gap-y-2.5">
-              {PRODUCT_COLORS.map((c) => (
-                <label key={c.slug} className="flex min-h-9 cursor-pointer items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4 accent-[#5b1a25]"
-                    checked={v.colors.includes(c.slug)}
-                    onChange={(e) =>
-                      set(
-                        "colors",
-                        e.target.checked ? [...v.colors, c.slug] : v.colors.filter((s) => s !== c.slug),
-                      )
-                    }
-                  />
-                  <span
-                    aria-hidden
-                    className="inline-block h-3 w-3 rounded-full ring-1 ring-inset ring-charcoal/25"
-                    style={{ backgroundColor: c.hex }}
-                  />
-                  {c.name}
-                </label>
+              {palette.map((c) => (
+                <div key={c.slug} className="inline-flex min-h-9 items-center gap-1.5">
+                  <label className="flex cursor-pointer items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4 accent-[#5b1a25]"
+                      checked={v.colors.includes(c.slug)}
+                      onChange={(e) => {
+                        const checked = e.currentTarget.checked;
+                        updateValues((s) => {
+                          if (checked) {
+                            return { ...s, colors: [...s.colors, c.slug] };
+                          }
+                          const nextMap = { ...s.colorImages };
+                          delete nextMap[c.slug];
+                          return { ...s, colors: s.colors.filter((x) => x !== c.slug), colorImages: nextMap };
+                        });
+                      }}
+                    />
+                    <span
+                      aria-hidden
+                      className="inline-block h-3 w-3 rounded-full ring-1 ring-inset ring-charcoal/25"
+                      style={{ backgroundColor: c.hex }}
+                    />
+                    {c.name}
+                  </label>
+                  {c.id !== undefined && (
+                    <button
+                      type="button"
+                      aria-label={`Edit ${c.name}`}
+                      title={`Edit ${c.name}`}
+                      onClick={() => {
+                        setAddingColor(false);
+                        setColorError(null);
+                        setColorNotice(null);
+                        setEditingColorId(c.id!);
+                        setEditColorName(c.name);
+                        setEditColorHex(c.hex);
+                      }}
+                      className="grid h-6 w-6 place-items-center text-stone transition-colors hover:text-burgundy"
+                    >
+                      <Pencil size={12} aria-hidden />
+                    </button>
+                  )}
+                </div>
               ))}
             </div>
+
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                aria-expanded={addingColor}
+                onClick={() => {
+                  setEditingColorId(null);
+                  setColorError(null);
+                  setColorNotice(null);
+                  setAddingColor((prev) => !prev);
+                }}
+                className="btn btn-line !min-h-9 gap-1.5 !px-3.5 !py-1.5 text-[0.7rem]"
+              >
+                <Plus size={13} aria-hidden /> Add Custom Colour
+              </button>
+            </div>
+
+            {colorError && (
+              <p role="alert" className="mt-3 border-l-2 border-burgundy bg-burgundy/5 px-3 py-2 text-xs text-burgundy">
+                {colorError}
+              </p>
+            )}
+            {colorNotice && (
+              <p role="status" className="mt-3 border-l-2 border-burgundy bg-burgundy/5 px-3 py-2 text-xs text-burgundy">
+                {colorNotice}
+              </p>
+            )}
+
+            {addingColor && (
+              <div className="mt-3 space-y-4 border border-charcoal/15 bg-paper p-4">
+                <p className="eyebrow text-charcoal">New shared custom colour</p>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="label" htmlFor="custom-color-name">Colour name</label>
+                    <input
+                      id="custom-color-name"
+                      type="text"
+                      className="field"
+                      value={customName}
+                      onChange={(e) => setCustomName(e.currentTarget.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          void handleAddCustomColor();
+                        }
+                      }}
+                      placeholder="e.g. Navy Blue"
+                      maxLength={60}
+                    />
+                  </div>
+                  <div>
+                    <label className="label" htmlFor="custom-color-hex">HEX colour</label>
+                    <div className="flex items-center gap-2.5">
+                      <input
+                        type="color"
+                        aria-label="Custom colour picker"
+                        value={pickerHex(customHex)}
+                        onChange={(e) => setCustomHex(e.currentTarget.value)}
+                        className="h-10 w-12 shrink-0 cursor-pointer border border-charcoal/20 bg-ivory p-0.5"
+                      />
+                      <input
+                        id="custom-color-hex"
+                        type="text"
+                        className="field uppercase tabular-nums"
+                        value={customHex}
+                        onChange={(e) => setCustomHex(e.currentTarget.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            void handleAddCustomColor();
+                          }
+                        }}
+                        placeholder="#1F3252"
+                        maxLength={7}
+                      />
+                    </div>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <span className="inline-flex items-center gap-2 text-xs text-stone">
+                    <span
+                      aria-hidden
+                      className="inline-block h-3.5 w-3.5 rounded-full ring-1 ring-inset ring-charcoal/30"
+                      style={{ backgroundColor: pickerHex(customHex) }}
+                    />
+                    {customName.trim() || "Preview"} · {slugify(customName.trim()) || "auto-slug"}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleAddCustomColor()}
+                      disabled={colorBusy}
+                      className="btn btn-solid !min-h-9 !px-4 !py-1.5 text-[0.7rem]"
+                    >
+                      {colorBusy ? "Adding…" : "Add Colour"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAddingColor(false);
+                        setColorError(null);
+                      }}
+                      className="btn btn-line !min-h-9 !px-3.5 !py-1.5 text-[0.7rem]"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {editingColorId !== null && (() => {
+              const target = palette.find((c) => c.id === editingColorId);
+              if (!target) return null;
+              return (
+                <div className="mt-3 space-y-4 border border-charcoal/15 bg-paper p-4">
+                  <p className="eyebrow text-charcoal">
+                    Edit custom colour · Slug <code className="text-burgundy">/{target.slug}</code> stays unchanged
+                  </p>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <label className="label" htmlFor="edit-custom-color-name">Colour name</label>
+                      <input
+                        id="edit-custom-color-name"
+                        type="text"
+                        className="field"
+                        value={editColorName}
+                        onChange={(e) => setEditColorName(e.currentTarget.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            void handleSaveColorEdit(target.id!);
+                          }
+                        }}
+                        maxLength={60}
+                      />
+                    </div>
+                    <div>
+                      <label className="label" htmlFor="edit-custom-color-hex">HEX colour</label>
+                      <div className="flex items-center gap-2.5">
+                        <input
+                          type="color"
+                          aria-label={`Pick HEX colour for ${target.name}`}
+                          value={pickerHex(editColorHex)}
+                          onChange={(e) => setEditColorHex(e.currentTarget.value)}
+                          className="h-10 w-12 shrink-0 cursor-pointer border border-charcoal/20 bg-ivory p-0.5"
+                        />
+                        <input
+                          id="edit-custom-color-hex"
+                          type="text"
+                          className="field uppercase tabular-nums"
+                          value={editColorHex}
+                          onChange={(e) => setEditColorHex(e.currentTarget.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              void handleSaveColorEdit(target.id!);
+                            }
+                          }}
+                          maxLength={7}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveColorEdit(target.id!)}
+                      disabled={colorBusy}
+                      className="btn btn-solid !min-h-9 !px-4 !py-1.5 text-[0.7rem]"
+                    >
+                      {colorBusy ? "Saving…" : "Save Colour"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingColorId(null);
+                        setColorError(null);
+                      }}
+                      className="btn btn-line !min-h-9 !px-3.5 !py-1.5 text-[0.7rem]"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+
             <p className="mt-2 text-xs leading-relaxed text-stone">
               Select only colours this watch is genuinely available in. Leave all unchecked if the colour is not confirmed.
             </p>
+
+            {v.colors.length > 0 && (
+              <div className="mt-4 space-y-2.5 border-t border-charcoal/10 pt-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="label !mb-0">Image per colour (optional)</p>
+                  <span className="text-[0.7rem] text-stone">
+                    {v.images.length} / {MAX_PRODUCT_IMAGES} image slots used
+                  </span>
+                </div>
+                {resolveColors(v.colors, palette).map((c) => {
+                  const mapped = v.colorImages[c.slug] ?? "";
+                  return (
+                    <div key={c.slug} className="flex flex-wrap items-center gap-3 border border-charcoal/12 bg-paper px-3 py-2">
+                      <span className="flex min-w-28 items-center gap-2 text-xs font-medium text-charcoal">
+                        <span
+                          aria-hidden
+                          className="inline-block h-3 w-3 shrink-0 rounded-full ring-1 ring-inset ring-charcoal/25"
+                          style={{ backgroundColor: c.hex }}
+                        />
+                        {c.name}
+                      </span>
+                      <select
+                        aria-label={`Image for ${c.name}`}
+                        className="field min-w-44 flex-1 py-1 text-xs"
+                        value={mapped}
+                        onChange={(e) => {
+                          const val = e.currentTarget.value;
+                          updateValues((s) => {
+                            const next = { ...s.colorImages };
+                            if (val) next[c.slug] = val;
+                            else delete next[c.slug];
+                            return { ...s, colorImages: next };
+                          });
+                        }}
+                      >
+                        <option value="">Default (primary image)</option>
+                        {v.images.map((imgUrl, idx) => (
+                          <option key={imgUrl} value={imgUrl}>
+                            {idx === 0 ? "Image 1 (Primary)" : `Image ${idx + 1}`} — {imgUrl.split("/").pop()}
+                          </option>
+                        ))}
+                      </select>
+                      <label className="btn btn-line min-h-9 cursor-pointer !px-3 !py-1.5 text-[0.65rem]">
+                        <Upload size={12} /> Upload
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,image/avif"
+                          className="sr-only"
+                          disabled={uploading}
+                          onChange={(e) => onColorImage(c.slug, e.currentTarget)}
+                        />
+                      </label>
+                    </div>
+                  );
+                })}
+                {v.images.length >= MAX_PRODUCT_IMAGES && (
+                  <p className="text-xs text-burgundy">
+                    Maximum of {MAX_PRODUCT_IMAGES} unique images reached. Select an existing image from the list or remove an image first.
+                  </p>
+                )}
+              </div>
+            )}
           </fieldset>
         </div>
 
@@ -259,31 +748,63 @@ export default function ProductForm({
 
       <div className="space-y-10 lg:col-span-5">
         <fieldset>
-          <legend className="label">Images (first image is the primary image)</legend>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <legend className="label !mb-0">Images (first image is the primary image)</legend>
+            <span className="text-xs text-stone">{v.images.length} / {MAX_PRODUCT_IMAGES}</span>
+          </div>
           {v.images.length > 0 && (
             <ul className="mb-4 grid grid-cols-2 gap-3">
-              {v.images.map((src, i) => (
-                <li key={src} className="relative bg-bone">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={src.replace(/-1600\.webp$/, "-480.webp")} alt={`Product image ${i + 1}`} className="aspect-square w-full object-cover" />
-                  {i === 0 && <span className="eyebrow absolute left-0 top-0 bg-burgundy px-2 py-1 text-[0.55rem] text-paper">Primary</span>}
-                  <div className="flex justify-between bg-paper p-1">
-                    <div className="flex">
-                      <button type="button" aria-label="Move earlier" disabled={i === 0} onClick={() => move(i, -1)} className="grid h-9 w-9 place-items-center disabled:opacity-30"><ArrowUp size={14} /></button>
-                      <button type="button" aria-label="Move later" disabled={i === v.images.length - 1} onClick={() => move(i, 1)} className="grid h-9 w-9 place-items-center disabled:opacity-30"><ArrowDown size={14} /></button>
-                      <button type="button" aria-label="Set as primary image" disabled={i === 0} onClick={() => setV((s) => ({ ...s, images: [src, ...s.images.filter((x) => x !== src)] }))} className="grid h-9 w-9 place-items-center disabled:opacity-30"><Star size={14} /></button>
+              {v.images.map((src, i) => {
+                const assigned = resolveColors(v.colors, palette).filter((c) => v.colorImages[c.slug] === src);
+                return (
+                  <li key={src} className="relative bg-bone">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={src.replace(/-1600\.webp$/, "-480.webp")} alt={`Product image ${i + 1}`} className="aspect-square w-full object-cover" />
+                    {i === 0 && <span className="eyebrow absolute left-0 top-0 bg-burgundy px-2 py-1 text-[0.55rem] text-paper">Primary</span>}
+                    {assigned.length > 0 && (
+                      <span className="absolute bottom-12 left-1 right-1 truncate bg-charcoal/85 px-1.5 py-0.5 text-[0.6rem] text-ivory">
+                        {assigned.map((c) => c.name).join(", ")}
+                      </span>
+                    )}
+                    <div className="flex justify-between bg-paper p-1">
+                      <div className="flex">
+                        <button type="button" aria-label="Move earlier" disabled={i === 0} onClick={() => move(i, -1)} className="grid h-9 w-9 place-items-center disabled:opacity-30"><ArrowUp size={14} /></button>
+                        <button type="button" aria-label="Move later" disabled={i === v.images.length - 1} onClick={() => move(i, 1)} className="grid h-9 w-9 place-items-center disabled:opacity-30"><ArrowDown size={14} /></button>
+                        <button type="button" aria-label="Set as primary image" disabled={i === 0} onClick={() => updateValues((s) => ({ ...s, images: [src, ...s.images.filter((x) => x !== src)] }))} className="grid h-9 w-9 place-items-center disabled:opacity-30"><Star size={14} /></button>
+                      </div>
+                      <button
+                        type="button"
+                        aria-label="Remove image"
+                        onClick={() =>
+                          updateValues((s) => {
+                            const nextColorImages: Record<string, string> = {};
+                            for (const [k, url] of Object.entries(s.colorImages)) {
+                              if (url !== src) nextColorImages[k] = url;
+                            }
+                            return {
+                              ...s,
+                              images: s.images.filter((x) => x !== src),
+                              colorImages: nextColorImages,
+                            };
+                          })
+                        }
+                        className="grid h-9 w-9 place-items-center hover:text-burgundy"
+                      >
+                        <Trash2 size={14} />
+                      </button>
                     </div>
-                    <button type="button" aria-label="Remove image" onClick={() => set("images", v.images.filter((x) => x !== src))} className="grid h-9 w-9 place-items-center hover:text-burgundy"><Trash2 size={14} /></button>
-                  </div>
-                </li>
-              ))}
+                  </li>
+                );
+              })}
             </ul>
           )}
           <label className="btn btn-line cursor-pointer gap-2">
             <Upload size={14} /> {uploading ? "Uploading…" : "Upload images"}
             <input ref={imgInput} type="file" multiple accept="image/jpeg,image/png,image/webp,image/avif" className="sr-only" disabled={uploading} onChange={(e) => onImages(e.target.files)} />
           </label>
-          <p className="mt-2 text-xs text-stone">JPEG, PNG, WebP or AVIF, up to 12 MB each. Images are optimised to WebP automatically.</p>
+          <p className="mt-2 text-xs text-stone">
+            JPEG, PNG, WebP or AVIF, up to 12 MB each (maximum {MAX_PRODUCT_IMAGES} unique images). Images are optimised to WebP automatically.
+          </p>
         </fieldset>
 
         <fieldset>

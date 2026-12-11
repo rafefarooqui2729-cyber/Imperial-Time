@@ -40,6 +40,7 @@ export default async function BrandPage({ params, searchParams }: Props) {
   const sp = await searchParams;
 
   const {
+    getAllColorOptions,
     getBrandBySlug,
     listCategories,
     listProductColors,
@@ -52,10 +53,11 @@ export default async function BrandPage({ params, searchParams }: Props) {
 
   const filters = parseFilters(sp);
 
-  const [result, categories, colors] = await Promise.all([
+  const [result, categories, colors, colorOptions] = await Promise.all([
     listProducts({ ...filters, brand: brand.slug, pageSize: 12 }),
     listCategories(),
     listProductColors(),
+    getAllColorOptions(),
   ]);
   const values: Record<string, string> = {};
   for (const [k, v] of Object.entries(sp)) {
@@ -91,10 +93,10 @@ export default async function BrandPage({ params, searchParams }: Props) {
             <Link href="/products" className="btn btn-line mt-8">Browse the collection</Link>
           </div>
         ) : (
-          <ul className="grid grid-cols-2 gap-x-4 gap-y-9 sm:gap-x-6 sm:gap-y-12 md:grid-cols-3 lg:gap-x-8 lg:gap-y-16 xl:grid-cols-4">
+          <ul className="grid grid-cols-2 gap-x-3 gap-y-6 sm:gap-x-5 sm:gap-y-9 md:grid-cols-3 lg:grid-cols-4 lg:gap-x-6 lg:gap-y-10">
             {result.items.map((p) => (
-              <li key={p.id}>
-                <ProductCard product={p} />
+              <li key={p.id} className="h-full">
+                <ProductCard product={p} colorOptions={colorOptions} />
               </li>
             ))}
           </ul>

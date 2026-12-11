@@ -15,6 +15,20 @@
       "when": 1796920889292,
       "tag": "0001_dashing_rhino",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796931958653,
+      "tag": "0002_brave_praxagora",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796997309114,
+      "tag": "0003_youthful_virginia_dare",
+      "breakpoints": true
     }
   ]
 }

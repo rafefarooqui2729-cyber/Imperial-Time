@@ -4,6 +4,7 @@ import Hero3D from "@/components/three/Hero3D";
 import { HeroIntro, Parallax, Reveal } from "@/components/Motion";
 import ProductCard from "@/components/ProductCard";
 
+import { PRODUCT_COLORS } from "@/lib/colors";
 import { buildWhatsappLink, getSiteSettings } from "@/lib/settings";
 import { formatPrice, imageSrcSet } from "@/lib/utils";
 import WhatsAppEnquiry from "@/components/WhatsAppEnquiry";
@@ -21,22 +22,24 @@ export default async function Home() {
         brands: [],
         categories: [],
         totals: { total: 0 },
+        colorOptions: PRODUCT_COLORS,
       })
     : (async () => {
-        const { getFeaturedProducts, listBrands, listCategories, listProducts } =
+        const { getAllColorOptions, getFeaturedProducts, listBrands, listCategories, listProducts } =
           await import("@/lib/queries");
 
-        const [featured, brands, categories, totals] = await Promise.all([
+        const [featured, brands, categories, totals, colorOptions] = await Promise.all([
           getFeaturedProducts(6),
           listBrands(),
           listCategories(),
           listProducts({ pageSize: 1 }),
+          getAllColorOptions(),
         ]);
 
-        return { featured, brands, categories, totals };
+        return { featured, brands, categories, totals, colorOptions };
       })();
 
-  const [{ featured, brands, categories, totals }, settings] = await Promise.all([
+  const [{ featured, brands, categories, totals, colorOptions }, settings] = await Promise.all([
     dataPromise,
     getSiteSettings(),
   ]);
@@ -147,27 +150,24 @@ export default async function Home() {
               Featured pieces will appear here once they are selected in the admin dashboard.
             </p>
           ) : (
-            <div className="grid gap-x-8 gap-y-12 md:grid-cols-12 lg:gap-y-14">
-              {featured[0] && (
-                <Reveal className="md:col-span-6">
-                  <ProductCard product={featured[0]} sizes="(min-width: 768px) 48vw, 100vw" ratio="aspect-[4/5]" priority />
+            <div className="grid grid-cols-2 gap-x-3 gap-y-6 sm:gap-x-5 sm:gap-y-9 md:grid-cols-3 lg:grid-cols-4 lg:gap-x-6">
+              {featured.slice(0, 3).map((item, i) => (
+                <Reveal key={item.id} className="h-full" delay={i * 0.05}>
+                  <ProductCard product={item} colorOptions={colorOptions} priority={i < 2} />
                 </Reveal>
-              )}
-              {featured[1] && (
-                <Reveal className="md:col-span-5 md:col-start-8 md:mt-14" delay={0.1}>
-                  <ProductCard product={featured[1]} sizes="(min-width: 768px) 40vw, 100vw" ratio="aspect-[3/4]" />
-                </Reveal>
-              )}
-              {featured[2] && (
-                <Reveal className="md:col-span-5 md:col-start-1">
-                  <ProductCard product={featured[2]} sizes="(min-width: 768px) 40vw, 100vw" ratio="aspect-square" />
-                </Reveal>
-              )}
-              <Reveal className="self-center md:col-span-5 md:col-start-8" delay={0.1}>
-                <p className="serif text-[clamp(1.5rem,2.2vw,2rem)] italic leading-snug text-ink">
+              ))}
+              <Reveal
+                className={`flex h-full flex-col justify-between border border-charcoal/12 bg-paper p-4 sm:p-6 ${
+                  featured.slice(0, 3).length % 2 === 0
+                    ? "col-span-2 md:col-span-3 lg:col-span-2"
+                    : "col-span-1 md:col-span-3 lg:col-span-1"
+                }`}
+                delay={0.1}
+              >
+                <p className="serif text-[clamp(1.1rem,2vw,1.65rem)] italic leading-snug text-ink">
                   Every piece is presented with the detail it deserves — and answered personally.
                 </p>
-                <Link href="/products" className="btn btn-line mt-6">The full collection</Link>
+                <Link href="/products" className="btn btn-line mt-5 w-full sm:w-fit">The full collection</Link>
               </Reveal>
             </div>
           )}

@@ -157,9 +157,6 @@ export async function getSiteUrl(): Promise<string> {
   return "http://localhost:3000";
 }
 
-export function buildWhatsappLink(number: string, message: string): string {
-  const text = encodeURIComponent(message);
-  return number
-    ? `https://wa.me/${number}?text=${text}`
-    : `https://wa.me/?text=${text}`;
-}
+import { buildWhatsappLink } from "@/lib/utils";
+
+export { buildWhatsappLink };

@@ -62,3 +62,47 @@ export function safeHttpsUrl(url: string | null | undefined): string | null {
   if (!url) return null;
   return /^https:\/\/[^\s"'<>]+$/i.test(url) ? url : null;
 }
+
+export function buildWhatsappLink(number: string, message: string): string {
+  const text = encodeURIComponent(message);
+  return number
+    ? `https://wa.me/${number}?text=${text}`
+    : `https://wa.me/?text=${text}`;
+}
+
+export const MAX_PRODUCT_IMAGES = 12;
+
+export function mergeUniqueProductImages(
+  images: readonly string[],
+  colorImages?: Readonly<Record<string, string>> | null,
+): string[] {
+  const seen = new Set<string>();
+  const merged: string[] = [];
+  for (const url of images) {
+    if (url && !seen.has(url)) {
+      seen.add(url);
+      merged.push(url);
+    }
+  }
+  if (colorImages) {
+    for (const url of Object.values(colorImages)) {
+      if (url && !seen.has(url)) {
+        seen.add(url);
+        merged.push(url);
+      }
+    }
+  }
+  return merged;
+}
+
+export function resolveColorImageUrl(
+  images: readonly string[],
+  colorImages: Readonly<Record<string, string>> | null | undefined,
+  colorSlug: string | null | undefined,
+): string | undefined {
+  if (colorSlug && colorImages) {
+    const mapped = colorImages[colorSlug];
+    if (mapped) return mapped;
+  }
+  return images[0];
+}

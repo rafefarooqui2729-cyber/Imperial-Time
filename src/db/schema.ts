@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
   index,
@@ -38,6 +39,22 @@ export const categories = pgTable(
   (t) => [uniqueIndex("categories_slug_uq").on(t.slug), uniqueIndex("categories_name_uq").on(t.name)],
 );
 
+export const productColors = pgTable(
+  "product_colors",
+  {
+    id: serial("id").primaryKey(),
+    name: text("name").notNull(),
+    slug: text("slug").notNull(),
+    hex: text("hex").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("product_colors_slug_uq").on(t.slug),
+    uniqueIndex("product_colors_name_lower_uq").on(sql`lower(${t.name})`),
+    index("product_colors_created_idx").on(t.createdAt),
+  ],
+);
+
 export const products = pgTable(
   "products",
   {
@@ -56,6 +73,8 @@ export const products = pgTable(
     images: jsonb("images").$type<string[]>().notNull().default([]),
     /** Colour slugs from src/lib/colors.ts. Empty = no colour specified. */
     colors: jsonb("colors").$type<string[]>().notNull().default([]),
+    /** Optional colour slug -> image URL map for variant-specific photos. */
+    colorImages: jsonb("color_images").$type<Record<string, string>>().notNull().default({}),
     /** Optional GLB url. "dev:placeholder" = clearly-labelled development model. */
     model3d: text("model_3d"),
     specifications: jsonb("specifications").$type<Spec[]>().notNull().default([]),

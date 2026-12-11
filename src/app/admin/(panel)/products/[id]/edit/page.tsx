@@ -1,13 +1,18 @@
 import { notFound } from "next/navigation";
 import ProductForm from "@/components/admin/ProductForm";
-import { getProductById, listBrands, listCategories } from "@/lib/queries";
+import { getAllColorOptions, getProductById, listBrands, listCategories } from "@/lib/queries";
 
 export const metadata = { title: "Edit product" };
 
 export default async function EditProduct({ params }: { params: Promise<{ id: string }> }) {
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id < 1) notFound();
-  const [p, brands, categories] = await Promise.all([getProductById(id), listBrands(), listCategories()]);
+  const [p, brands, categories, colors] = await Promise.all([
+    getProductById(id),
+    listBrands(),
+    listCategories(),
+    getAllColorOptions(),
+  ]);
   if (!p) notFound();
   return (
     <div>
@@ -16,6 +21,7 @@ export default async function EditProduct({ params }: { params: Promise<{ id: st
       <ProductForm
         brands={brands}
         categories={categories}
+        colors={colors}
         initial={{
           id: p.id,
           name: p.name,
@@ -28,6 +34,7 @@ export default async function EditProduct({ params }: { params: Promise<{ id: st
           images: p.images,
           model3d: p.model3d ?? "",
           colors: p.colors,
+          colorImages: p.colorImages,
           specifications: p.specifications,
           availability: p.availability,
           soldOut: p.soldOut,

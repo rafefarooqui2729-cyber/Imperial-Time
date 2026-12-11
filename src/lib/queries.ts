@@ -2,8 +2,14 @@ import "server-only";
 import { cache } from "react";
 import { and, asc, desc, eq, gte, ilike, lte, ne, or, sql, count, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { brands, categories, products, type Spec } from "@/db/schema";
-import { PRODUCT_COLORS, isColorSlug } from "@/lib/colors";
+import { brands, categories, productColors, products, type Spec } from "@/db/schema";
+import {
+  PRODUCT_COLORS,
+  colorBySlug,
+  mergeColorLibraries,
+  resolveColorInput,
+  type ColorOption,
+} from "@/lib/colors";
 
 export type ProductItem = {
   id: number;
@@ -20,6 +26,7 @@ export type ProductItem = {
   description: string;
   images: string[];
   colors: string[];
+  colorImages: Record<string, string>;
   model3d: string | null;
   specifications: Spec[];
   availability: string;
@@ -44,6 +51,7 @@ const productColumns = {
   description: products.description,
   images: products.images,
   colors: products.colors,
+  colorImages: products.colorImages,
   model3d: products.model3d,
   specifications: products.specifications,
   availability: products.availability,
@@ -67,11 +75,18 @@ function baseSelect() {
 export type ProductFilters = {
   q?: string;
   brand?: string;
+  brandCustom?: string;
   category?: string;
+  categoryCustom?: string;
   color?: string;
+  colorMode?: "custom";
+  colorCustom?: string;
+  colorUnknown?: boolean;
+  invalidCustomFilter?: boolean;
   minPrice?: number;
   maxPrice?: number;
   availability?: "available" | "sold_out" | "all";
+  availabilityCustom?: string;
   featured?: boolean;
   sort?: "newest" | "price_asc" | "price_desc" | "name";
   page?: number;
@@ -90,12 +105,46 @@ export async function listProducts(f: ProductFilters = {}) {
     conds.push(or(ilike(products.name, like), ilike(brands.name, like), ilike(products.reference, like)));
   }
   if (f.brand) conds.push(eq(brands.slug, f.brand));
+  else if (f.brandCustom) {
+    const like = `%${escapeLike(f.brandCustom)}%`;
+    conds.push(or(ilike(brands.name, like), ilike(brands.slug, like)));
+  }
   if (f.category) conds.push(eq(categories.slug, f.category));
-  if (f.color) conds.push(sql`${products.colors} @> ${JSON.stringify([f.color])}::jsonb`);
+  else if (f.categoryCustom) {
+    const like = `%${escapeLike(f.categoryCustom)}%`;
+    conds.push(or(ilike(categories.name, like), ilike(categories.slug, like)));
+  }
+  if (f.colorUnknown || f.invalidCustomFilter) {
+    conds.push(sql`false`);
+  } else if (f.colorMode === "custom") {
+    const cleanCustom = f.colorCustom?.trim();
+    if (!cleanCustom) {
+      conds.push(sql`false`);
+    } else {
+      const allColors = await getAllColorOptions();
+      const matched = resolveColorInput(cleanCustom, allColors);
+      if (matched) conds.push(sql`${products.colors} @> ${JSON.stringify([matched.slug])}::jsonb`);
+      else conds.push(sql`false`);
+    }
+  } else if (f.color) {
+    const allColors = await getAllColorOptions();
+    const matched = colorBySlug(f.color, allColors) ?? resolveColorInput(f.color, allColors);
+    if (matched) conds.push(sql`${products.colors} @> ${JSON.stringify([matched.slug])}::jsonb`);
+  }
   if (f.minPrice !== undefined) conds.push(gte(products.price, String(f.minPrice)));
   if (f.maxPrice !== undefined) conds.push(lte(products.price, String(f.maxPrice)));
   if (f.availability === "available") conds.push(eq(products.soldOut, false));
-  if (f.availability === "sold_out") conds.push(eq(products.soldOut, true));
+  else if (f.availability === "sold_out") conds.push(eq(products.soldOut, true));
+  else if (f.availabilityCustom) {
+    const raw = f.availabilityCustom;
+    const slugLike = raw.replace(/\s+/g, "_");
+    conds.push(
+      or(
+        ilike(products.availability, `%${escapeLike(raw)}%`),
+        ilike(products.availability, `%${escapeLike(slugLike)}%`),
+      ),
+    );
+  }
   if (f.featured) conds.push(eq(products.featured, true));
   const where = and(...conds);
 
@@ -200,12 +249,29 @@ export const getBrandBySlug = cache(async (slug: string) => {
   return rows[0] ?? null;
 });
 
-/** Colours at least one product is genuinely available in, in palette order. */
+/** Full runtime colour library: 12 predefined colours + database-backed custom colours. */
+export const getAllColorOptions = cache(async (): Promise<ColorOption[]> => {
+  const custom = await db
+    .select({
+      id: productColors.id,
+      name: productColors.name,
+      slug: productColors.slug,
+      hex: productColors.hex,
+    })
+    .from(productColors)
+    .orderBy(asc(productColors.createdAt), asc(productColors.id));
+  return mergeColorLibraries(custom);
+});
+
+/** Colours at least one product is genuinely available in, in combined palette order. */
 export async function listProductColors() {
-  const rows = await db.select({ colors: products.colors }).from(products);
+  const [rows, allColors] = await Promise.all([
+    db.select({ colors: products.colors }).from(products),
+    getAllColorOptions(),
+  ]);
   const present = new Set<string>();
   for (const row of rows) for (const slug of row.colors ?? []) present.add(slug);
-  return PRODUCT_COLORS.filter((c) => present.has(c.slug)).map(({ name, slug }) => ({ name, slug }));
+  return allColors.filter((c) => present.has(c.slug)).map(({ name, slug }) => ({ name, slug }));
 }
 
 export async function getDashboardStats() {
@@ -248,16 +314,46 @@ export function parseFilters(sp: Record<string, string | string[] | undefined>):
     return Number.isFinite(n) && n >= 0 ? n : undefined;
   };
   const sort = one("sort");
+
+  const brandMode = one("brand_mode");
+  const brandCustom = brandMode === "custom" ? one("custom_brand")?.trim().slice(0, 100) || undefined : undefined;
+  const brandInvalidCustom = brandMode === "custom" && !brandCustom;
+  const brand = brandMode === "custom" ? undefined : one("brand")?.slice(0, 100);
+
+  const categoryMode = one("category_mode");
+  const categoryCustom =
+    categoryMode === "custom" ? one("custom_category")?.trim().slice(0, 100) || undefined : undefined;
+  const categoryInvalidCustom = categoryMode === "custom" && !categoryCustom;
+  const category = categoryMode === "custom" ? undefined : one("category")?.slice(0, 100);
+
+  const avMode = one("availability_mode");
+  const availabilityCustom =
+    avMode === "custom" ? one("custom_availability")?.trim().slice(0, 100) || undefined : undefined;
+  const avInvalidCustom = avMode === "custom" && !availabilityCustom;
   const av = one("availability");
-  const color = one("color")?.toLowerCase();
+  const availability = avMode === "custom" ? "all" : av === "available" || av === "sold_out" ? av : "all";
+
+  const colorMode = one("color_mode") === "custom" ? ("custom" as const) : undefined;
+  const colorCustomRaw = colorMode === "custom" ? one("custom_color")?.trim().slice(0, 100) || undefined : undefined;
+  const colorInvalidCustom = Boolean(colorMode === "custom" && !colorCustomRaw);
+  const rawColor = one("color")?.trim().toLowerCase().slice(0, 60);
+  const color = colorMode === "custom" ? undefined : rawColor || undefined;
+
   return {
     q: one("q")?.slice(0, 100),
-    brand: one("brand")?.slice(0, 100),
-    category: one("category")?.slice(0, 100),
-    color: color && isColorSlug(color) ? color : undefined,
+    brand,
+    brandCustom,
+    category,
+    categoryCustom,
+    color,
+    colorMode,
+    colorCustom: colorCustomRaw,
+    colorUnknown: false,
+    invalidCustomFilter: brandInvalidCustom || categoryInvalidCustom || avInvalidCustom || colorInvalidCustom,
     minPrice: num("min"),
     maxPrice: num("max"),
-    availability: av === "available" || av === "sold_out" ? av : "all",
+    availability,
+    availabilityCustom,
     sort: sort === "price_asc" || sort === "price_desc" || sort === "name" ? sort : "newest",
     page: Math.min(Math.max(Math.floor(num("page") ?? 1) || 1, 1), 500),
   };

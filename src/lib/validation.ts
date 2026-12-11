@@ -1,7 +1,16 @@
 import { z } from "zod";
-import { isColorSlug } from "@/lib/colors";
+import { MAX_PRODUCT_IMAGES, mergeUniqueProductImages } from "@/lib/utils";
 
 export const slugRegex = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const hexColorRegex = /^#[0-9a-fA-F]{6}$/;
+
+const colorSlugSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(1, "Colour slug is required")
+  .max(60, "Colour slug is too long")
+  .regex(slugRegex, "Invalid colour slug format");
 
 const mediaUrl = z
   .string()
@@ -46,12 +55,18 @@ export const productInput = z.object({
     .optional()
     .transform((v) => (v === "" || v === null || v === undefined ? null : v)),
   description: z.string().trim().max(6000).default(""),
-  images: z.array(mediaUrl).max(12).default([]),
-  colors: z
-    .array(z.string().trim().max(40))
-    .max(12)
+  images: z
+    .array(mediaUrl)
     .default([])
-    .transform((arr) => [...new Set(arr.filter(isColorSlug))]),
+    .transform((arr) => [...new Set(arr)]),
+  colors: z
+    .array(colorSlugSchema)
+    .max(50, "Select at most 50 colours")
+    .default([])
+    .transform((arr) => [...new Set(arr)]),
+  colorImages: z
+    .record(colorSlugSchema, mediaUrl)
+    .default({}),
   model3d: z
     .string()
     .trim()
@@ -77,9 +92,44 @@ export const productInput = z.object({
   availability: z.enum(["available", "limited", "on_request"]).default("available"),
   soldOut: boolInput.default(false),
   featured: boolInput.default(false),
-});
+})
+  .superRefine((val, ctx) => {
+    const allowedColors = new Set(val.colors);
+    for (const k of Object.keys(val.colorImages)) {
+      if (!allowedColors.has(k)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["colorImages", k],
+          message: `Colour image for "${k}" must correspond to a selected colour.`,
+        });
+      }
+    }
+    const merged = mergeUniqueProductImages(val.images, val.colorImages);
+    if (merged.length > MAX_PRODUCT_IMAGES) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["images"],
+        message: `A product can have at most ${MAX_PRODUCT_IMAGES} unique images, including colour-specific images.`,
+      });
+    }
+  })
+  .transform((val) => ({
+    ...val,
+    images: mergeUniqueProductImages(val.images, val.colorImages),
+  }));
 
 export type ProductInput = z.infer<typeof productInput>;
+
+export const colorCreateInput = z.object({
+  name: z.string().trim().min(2, "Colour name must be at least 2 characters").max(60, "Colour name must be 60 characters or fewer"),
+  hex: z
+    .string()
+    .trim()
+    .regex(hexColorRegex, "HEX colour must use #RRGGBB format, e.g. #34383D")
+    .transform((v) => v.toLowerCase()),
+});
+
+export const colorUpdateInput = colorCreateInput;
 
 export const productPatch = z
   .object({ featured: z.boolean(), soldOut: z.boolean(), availability: z.enum(["available", "limited", "on_request"]) })

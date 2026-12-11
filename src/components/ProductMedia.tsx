@@ -6,6 +6,7 @@ import { Box, Images } from "lucide-react";
 import { imageSrcSet } from "@/lib/utils";
 import WatchLoader from "@/components/loading/WatchLoader";
 import { HERO_WATCH, getModelPoster, getWatchAssetMeta, isPlayableModel } from "@/lib/watch-assets";
+import SmoothImageCrossfade from "./SmoothImageCrossfade";
 
 const ProductViewer = dynamic(() => import("./three/ProductViewer"), {
   ssr: false,
@@ -20,16 +21,27 @@ export default function ProductMedia({
   name,
   images,
   model3d,
+  preferredImage,
 }: {
   name: string;
   images: string[];
   model3d: string | null;
+  preferredImage?: string;
 }) {
   const [view, setView] = useState<"photo" | "3d">("photo");
-  const [index, setIndex] = useState(0);
+  const [manualPick, setManualPick] = useState<{ forPreferred: string | undefined; url: string } | null>(null);
   const photoTabRef = useRef<HTMLButtonElement>(null);
   const threeDTabRef = useRef<HTMLButtonElement>(null);
-  const current = images[index];
+
+  const galleryImages =
+    preferredImage && !images.includes(preferredImage) ? [preferredImage, ...images] : images;
+  const current =
+    manualPick && manualPick.forPreferred === preferredImage && galleryImages.includes(manualPick.url)
+      ? manualPick.url
+      : preferredImage && galleryImages.includes(preferredImage)
+        ? preferredImage
+        : galleryImages[0];
+  const index = current ? Math.max(0, galleryImages.indexOf(current)) : 0;
 
   const playable = isPlayableModel(model3d);
   const meta = getWatchAssetMeta(model3d);
@@ -96,14 +108,12 @@ export default function ProductMedia({
             credit={meta?.credit}
           />
         ) : current ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            key={current}
+          <SmoothImageCrossfade
             src={current}
             srcSet={imageSrcSet(current)}
             sizes="(min-width: 1024px) 50vw, 100vw"
-            alt={`${name} — view ${index + 1} of ${images.length}`}
-            className="h-full w-full animate-[fadeIn_0.7s_ease] object-cover"
+            alt={`${name} — view ${index + 1} of ${galleryImages.length}`}
+            loading="eager"
             fetchPriority="high"
           />
         ) : (
@@ -113,13 +123,13 @@ export default function ProductMedia({
         )}
       </div>
 
-      {!viewer && images.length > 1 && (
+      {!viewer && galleryImages.length > 1 && (
         <ul className="mt-3 grid grid-cols-5 gap-3">
-          {images.map((src, i) => (
+          {galleryImages.map((src, i) => (
             <li key={src}>
               <button
                 type="button"
-                onClick={() => setIndex(i)}
+                onClick={() => setManualPick({ forPreferred: preferredImage, url: src })}
                 aria-label={`Show image ${i + 1}`}
                 aria-current={i === index}
                 className={`block aspect-square w-full overflow-hidden bg-bone transition-opacity ${
@@ -133,7 +143,6 @@ export default function ProductMedia({
           ))}
         </ul>
       )}
-      <style>{`@keyframes fadeIn{from{opacity:0}to{opacity:1}}`}</style>
     </div>
   );
 }

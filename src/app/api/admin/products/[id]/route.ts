@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { brands, products } from "@/db/schema";
 import { apiError, parseId, readJson, withAdmin } from "@/lib/api";
 import { deleteMediaUrls, isManagedMediaUrl } from "@/lib/media";
-import { toRow, uniqueProductSlug } from "@/lib/product-write";
+import { assertKnownProductColors, toRow, uniqueProductSlug } from "@/lib/product-write";
 import { productInput, productPatch } from "@/lib/validation";
 
 type P = { id: string };
@@ -30,6 +30,7 @@ export const PUT = withAdmin<P>(async (req, ctx) => {
   const id = parseId((await ctx.params).id);
   if (!id) return apiError(400, "Invalid id");
   const input = productInput.parse(await readJson(req));
+  await assertKnownProductColors(input);
   const [prev] = await db
     .select({ images: products.images, model3d: products.model3d })
     .from(products)

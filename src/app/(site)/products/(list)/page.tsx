@@ -4,6 +4,7 @@ import CatalogueFilters from "@/components/CatalogueFilters";
 import Pagination from "@/components/Pagination";
 import ProductCard from "@/components/ProductCard";
 import { Reveal } from "@/components/Motion";
+import { PRODUCT_COLORS } from "@/lib/colors";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +25,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: SP 
   const sp = await searchParams;
   const isDemoMode = process.env.DEMO_MODE === "true";
 
-  const { result, brands, categories, colors } = isDemoMode
+  const { result, brands, categories, colors, colorOptions } = isDemoMode
     ? {
         result: {
           items: [],
@@ -35,9 +36,11 @@ export default async function ProductsPage({ searchParams }: { searchParams: SP 
         brands: [],
         categories: [],
         colors: [],
+        colorOptions: PRODUCT_COLORS,
       }
     : await (async () => {
         const {
+          getAllColorOptions,
           listBrands,
           listCategories,
           listProductColors,
@@ -47,14 +50,15 @@ export default async function ProductsPage({ searchParams }: { searchParams: SP 
 
         const filters = parseFilters(sp);
 
-        const [result, brands, categories, colors] = await Promise.all([
+        const [result, brands, categories, colors, colorOptions] = await Promise.all([
           listProducts({ ...filters, pageSize: 12 }),
           listBrands(),
           listCategories(),
           listProductColors(),
+          getAllColorOptions(),
         ]);
 
-        return { result, brands, categories, colors };
+        return { result, brands, categories, colors, colorOptions };
       })();
 
   const values: Record<string, string> = {};
@@ -101,11 +105,11 @@ export default async function ProductsPage({ searchParams }: { searchParams: SP 
             )}
           </div>
         ) : (
-          <ul className="grid grid-cols-2 gap-x-4 gap-y-9 sm:gap-x-6 sm:gap-y-12 md:grid-cols-3 lg:gap-x-8 lg:gap-y-16 xl:grid-cols-4">
+          <ul className="grid grid-cols-2 gap-x-3 gap-y-6 sm:gap-x-5 sm:gap-y-9 md:grid-cols-3 lg:grid-cols-4 lg:gap-x-6 lg:gap-y-10">
             {result.items.map((p, i) => (
-              <li key={p.id}>
-                <Reveal y={24}>
-                  <ProductCard product={p} priority={i < 3} />
+              <li key={p.id} className="h-full">
+                <Reveal className="h-full" y={24}>
+                  <ProductCard product={p} colorOptions={colorOptions} priority={i < 3} />
                 </Reveal>
               </li>
             ))}

@@ -2,8 +2,7 @@ import Link from "next/link";
 import Pagination from "@/components/Pagination";
 import ProductRowActions from "@/components/admin/ProductRowActions";
 import { ColorDots } from "@/components/ColorSwatches";
-import { PRODUCT_COLORS } from "@/lib/colors";
-import { listBrands, listCategories, listProducts, parseFilters } from "@/lib/queries";
+import { getAllColorOptions, listBrands, listCategories, listProducts, parseFilters } from "@/lib/queries";
 import { formatPrice } from "@/lib/utils";
 
 export const metadata = { title: "Products" };
@@ -11,10 +10,11 @@ export const metadata = { title: "Products" };
 export default async function AdminProducts({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
   const filters = parseFilters(sp);
-  const [result, brands, categories] = await Promise.all([
+  const [result, brands, categories, allColors] = await Promise.all([
     listProducts({ ...filters, pageSize: 15 }),
     listBrands(),
     listCategories(),
+    getAllColorOptions(),
   ]);
   const values: Record<string, string> = {};
   for (const [k, v] of Object.entries(sp)) {
@@ -67,7 +67,7 @@ export default async function AdminProducts({ searchParams }: { searchParams: Pr
           <label className="label" htmlFor="color">Colour</label>
           <select id="color" name="color" defaultValue={values.color ?? ""} className="field">
             <option value="">All</option>
-            {PRODUCT_COLORS.map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}
+            {allColors.map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}
           </select>
         </div>
         <div className="flex items-end gap-4 sm:col-span-2 lg:col-span-6">
@@ -105,7 +105,7 @@ export default async function AdminProducts({ searchParams }: { searchParams: Pr
                       <div>
                         <p className="eyebrow text-stone">{p.brandName}</p>
                         <Link href={`/admin/products/${p.id}/edit`} className="serif text-xl link-u">{p.name}</Link>
-                        <ColorDots colors={p.colors} size={10} className="mt-1.5" />
+                        <ColorDots colors={p.colors} colorOptions={allColors} size={10} className="mt-1.5" />
                       </div>
                     </div>
                   </td>
