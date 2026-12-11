@@ -73,6 +73,12 @@ export default function ProductForm({
 }) {
   const router = useRouter();
   const [v, setV] = useState<ProductFormValues>(() => normalizeInitialFormValues(initial));
+  const [brandOptions, setBrandOptions] = useState<Opt[]>(() => brands);
+  const [categoryOptions, setCategoryOptions] = useState<Opt[]>(() => categories);
+  const [addingTaxonomy, setAddingTaxonomy] = useState<"brand" | "category" | null>(null);
+  const [taxonomyName, setTaxonomyName] = useState("");
+  const [taxonomyBusy, setTaxonomyBusy] = useState(false);
+  const [taxonomyError, setTaxonomyError] = useState<string | null>(null);
   const [palette, setPalette] = useState<ColorOption[]>(() => colors);
   const [addingColor, setAddingColor] = useState(false);
   const [customName, setCustomName] = useState("");
@@ -171,6 +177,68 @@ export default function ProductForm({
   const set = <K extends keyof ProductFormValues>(k: K, val: ProductFormValues[K]) =>
     updateValues((s) => ({ ...s, [k]: val }));
 
+  async function handleAddTaxonomy() {
+    if (!addingTaxonomy || taxonomyBusy) return;
+
+    const name = taxonomyName.trim();
+
+    if (name.length < 2 || name.length > 80) {
+      setTaxonomyError("Name must contain between 2 and 80 characters.");
+      return;
+    }
+
+    const isBrand = addingTaxonomy === "brand";
+    const options = isBrand ? brandOptions : categoryOptions;
+
+    const existing = options.find(
+      (item) => item.name.toLowerCase() === name.toLowerCase(),
+    );
+
+    if (existing) {
+      set(
+        addingTaxonomy === "brand" ? "brandId" : "categoryId",
+        String(existing.id),
+      );
+      setAddingTaxonomy(null);
+      setTaxonomyName("");
+      setTaxonomyError(null);
+      return;
+    }
+
+    setTaxonomyBusy(true);
+    setTaxonomyError(null);
+
+    try {
+      const endpoint = isBrand
+        ? "/api/admin/brands"
+        : "/api/admin/categories";
+
+      const created = await apiRequest<{ id: number }>(
+        endpoint,
+        "POST",
+        { name },
+      );
+
+      const newOption = { id: created.id, name };
+
+      if (isBrand) {
+        setBrandOptions((previous) => [...previous, newOption]);
+        set("brandId", String(created.id));
+      } else {
+        setCategoryOptions((previous) => [...previous, newOption]);
+        set("categoryId", String(created.id));
+      }
+
+      setTaxonomyName("");
+      setAddingTaxonomy(null);
+    } catch (err) {
+      setTaxonomyError(
+        err instanceof Error ? err.message : "Could not create entry.",
+      );
+    } finally {
+      setTaxonomyBusy(false);
+    }
+  }
   async function onImages(files: FileList | null) {
     if (!files?.length) return;
     if (uploadingLock.current || uploading) {
@@ -384,21 +452,119 @@ export default function ProductForm({
             <label className="label" htmlFor="reference">Reference (optional)</label>
             <input id="reference" className="field" value={v.reference} onChange={(e) => set("reference", e.target.value)} maxLength={80} />
           </div>
-          <div>
-            <label className="label" htmlFor="brand">Brand *</label>
-            <select id="brand" className="field" value={v.brandId} onChange={(e) => set("brandId", e.target.value)} required>
-              <option value="">Select a brand…</option>
-              {brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
-            {brands.length === 0 && <p className="mt-1 text-xs text-burgundy">No brands yet — <Link className="underline" href="/admin/brands">add one first</Link>.</p>}
-          </div>
-          <div>
-            <label className="label" htmlFor="category">Category</label>
-            <select id="category" className="field" value={v.categoryId} onChange={(e) => set("categoryId", e.target.value)}>
-              <option value="">None</option>
-              {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-          </div>
+         <div>
+  <label className="label" htmlFor="brand">Brand *</label>
+
+  <select
+    id="brand"
+    className="field"
+    value={v.brandId}
+    onChange={(e) => set("brandId", e.target.value)}
+    required
+  >
+    <option value="">Select a brand…</option>
+    {brandOptions.map((b) => (
+      <option key={b.id} value={b.id}>{b.name}</option>
+    ))}
+  </select>
+
+  <button
+    type="button"
+    className="mt-2 text-xs text-burgundy underline"
+    onClick={() => {
+      setAddingTaxonomy(addingTaxonomy === "brand" ? null : "brand");
+      setTaxonomyName("");
+      setTaxonomyError(null);
+    }}
+    aria-expanded={addingTaxonomy === "brand"}
+  >
+    + Add New Brand
+  </button>
+
+  {addingTaxonomy === "brand" && (
+    <div className="mt-3 space-y-2">
+      <label className="label" htmlFor="new-brand-name">New brand name</label>
+      <input
+        id="new-brand-name"
+        className="field"
+        value={taxonomyName}
+        onChange={(e) => setTaxonomyName(e.target.value)}
+        maxLength={80}
+        placeholder="Enter brand name"
+      />
+      <button
+        type="button"
+        className="btn btn-line"
+        disabled={taxonomyBusy}
+        onClick={handleAddTaxonomy}
+      >
+        {taxonomyBusy ? "Adding…" : "Save and Select Brand"}
+      </button>
+    </div>
+  )}
+    {addingTaxonomy === "brand" && taxonomyError && (
+    <p role="alert" className="mt-2 text-xs text-burgundy">
+      {taxonomyError}
+    </p>
+  )}
+</div>
+
+<div>
+  <label className="label" htmlFor="category">Category</label>
+
+  <select
+    id="category"
+    className="field"
+    value={v.categoryId}
+    onChange={(e) => set("categoryId", e.target.value)}
+  >
+    <option value="">None</option>
+    {categoryOptions.map((c) => (
+      <option key={c.id} value={c.id}>{c.name}</option>
+    ))}
+  </select>
+
+  <button
+    type="button"
+    className="mt-2 text-xs text-burgundy underline"
+    onClick={() => {
+      setAddingTaxonomy(addingTaxonomy === "category" ? null : "category");
+      setTaxonomyName("");
+      setTaxonomyError(null);
+    }}
+    aria-expanded={addingTaxonomy === "category"}
+  >
+    + Add New Category
+  </button>
+
+  {addingTaxonomy === "category" && (
+    <div className="mt-3 space-y-2">
+      <label className="label" htmlFor="new-category-name">New category name</label>
+      <input
+        id="new-category-name"
+        className="field"
+        value={taxonomyName}
+        onChange={(e) => setTaxonomyName(e.target.value)}
+        maxLength={80}
+        placeholder="Enter category name"
+      />
+      <button
+        type="button"
+        className="btn btn-line"
+        disabled={taxonomyBusy}
+        onClick={handleAddTaxonomy}
+      >
+        {taxonomyBusy ? "Adding…" : "Save and Select Category"}
+      </button>
+    </div>
+  )}
+
+  {addingTaxonomy === "category" && taxonomyError && (
+    <p role="alert" className="mt-2 text-xs text-burgundy">
+      {taxonomyError}
+    </p>
+  )}
+</div>
           <div>
             <label className="label" htmlFor="price">Price in ₹ (leave empty for “price on request”)</label>
             <input id="price" className="field" type="number" min={0} step="0.01" inputMode="decimal" value={v.price} onChange={(e) => set("price", e.target.value)} />
