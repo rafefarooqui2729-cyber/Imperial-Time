@@ -19,6 +19,8 @@ type WatchModelProps = {
   showTime?: boolean;
   /** Tick once per second instead of sweeping continuously. */
   reducedMotion?: boolean;
+  /** Cap anisotropy on low-power devices. */
+  lowPower?: boolean;
   /** Whether the viewer is visible, so the reduced-motion ticker may run. */
   active?: boolean;
 };
@@ -118,6 +120,7 @@ export default function WatchModel({
   onReady,
   showTime = false,
   reducedMotion = false,
+  lowPower = false,
   active = true,
 }: WatchModelProps) {
   const { scene } = useGLTF(url);
@@ -143,7 +146,7 @@ export default function WatchModel({
     const size = box.getSize(new Vector3());
     const center = box.getCenter(new Vector3());
     const longest = Math.max(size.x, size.y, size.z) || 1;
-    const anisotropy = Math.min(16, gl.capabilities.getMaxAnisotropy());
+    const anisotropy = lowPower ? 4 : Math.min(8, gl.capabilities.getMaxAnisotropy());
 
     tuneMaterials(clone, envMapIntensity, anisotropy);
 
@@ -162,7 +165,7 @@ export default function WatchModel({
     wrapper.add(inner);
     wrapper.scale.setScalar(targetSize / longest);
     return { wrapper, clock };
-  }, [scene, targetSize, envMapIntensity, gl, showTime]);
+  }, [scene, targetSize, envMapIntensity, gl, showTime, lowPower]);
 
   useEffect(() => {
     const clock = prepared.clock;

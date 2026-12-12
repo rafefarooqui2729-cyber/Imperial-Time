@@ -3,6 +3,7 @@ import { count, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { categories, products } from "@/db/schema";
 import { apiError, parseId, readJson, withAdmin } from "@/lib/api";
+import { CACHE_TAGS, invalidateCache } from "@/lib/cache";
 import { slugify } from "@/lib/utils";
 import { taxonomyInput } from "@/lib/validation";
 
@@ -20,6 +21,7 @@ export const PUT = withAdmin<P>(async (req, ctx) => {
     .where(eq(categories.id, id))
     .returning({ id: categories.id });
   if (!row) return apiError(404, "Not found");
+  invalidateCache([CACHE_TAGS.categories, CACHE_TAGS.products], ["/", "/products", "/admin/categories", "/admin/dashboard"]);
   return NextResponse.json(row);
 });
 
@@ -38,5 +40,6 @@ export const DELETE = withAdmin<P>(async (_req, ctx) => {
   }
   const [row] = await db.delete(categories).where(eq(categories.id, id)).returning({ id: categories.id });
   if (!row) return apiError(404, "Not found");
+  invalidateCache([CACHE_TAGS.categories], ["/", "/products", "/admin/categories", "/admin/dashboard"]);
   return NextResponse.json({ ok: true });
 });

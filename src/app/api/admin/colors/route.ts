@@ -3,6 +3,7 @@ import { eq, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { productColors } from "@/db/schema";
 import { apiError, readJson, withAdmin } from "@/lib/api";
+import { CACHE_TAGS, invalidateCache } from "@/lib/cache";
 import { PREDEFINED_COLOR_SLUGS, PRODUCT_COLORS } from "@/lib/colors";
 import { getAllColorOptions } from "@/lib/queries";
 import { slugify } from "@/lib/utils";
@@ -48,5 +49,6 @@ export const POST = withAdmin(async (req) => {
     .values({ name: input.name, slug, hex: input.hex })
     .returning();
 
+  invalidateCache([CACHE_TAGS.colors], ["/", "/products", "/admin/products"]);
   return NextResponse.json(row, { status: 201 });
 });

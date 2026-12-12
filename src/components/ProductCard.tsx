@@ -62,6 +62,7 @@ export default function ProductCard({
                   src={img}
                   alt={`${p.brandName} ${p.name}`}
                   loading={priority ? "eager" : "lazy"}
+                  decoding="async"
                   className="pointer-events-none absolute top-0 aspect-[4/5] max-w-none"
                   style={{
                     width: "80%",
@@ -114,7 +115,7 @@ export default function ProductCard({
       </Link>
 
       <div className="mt-2.5 flex flex-1 flex-col sm:mt-3">
-        <Link href={detailHref} className="block outline-offset-4">
+        <Link href={detailHref} prefetch={priority} className="block outline-offset-4">
           <p className="eyebrow truncate text-[0.58rem] text-stone sm:text-[0.65rem]">{p.brandName}</p>
           <h3 className="serif mt-0.5 line-clamp-2 break-words text-[0.98rem] leading-[1.16] text-charcoal sm:mt-1 sm:text-[1.22rem]">
             {p.name}
@@ -134,7 +135,7 @@ export default function ProductCard({
         )}
 
         <div className="mt-auto pt-2.5 sm:pt-3">
-          <Link href={detailHref} className="block outline-offset-4">
+          <Link href={detailHref} prefetch={priority} className="block outline-offset-4">
             <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
               <p className="text-[0.84rem] font-medium tabular-nums tracking-wide text-ink sm:text-[0.95rem]">
                 {formatPrice(p.price)}
@@ -145,6 +146,7 @@ export default function ProductCard({
 
           <Link
             href={detailHref}
+            prefetch={priority}
             className="mt-2 flex min-h-8 items-center justify-between border-t border-charcoal/12 pt-2 text-[0.62rem] font-medium uppercase tracking-[0.18em] text-charcoal transition-colors hover:text-burgundy sm:text-[0.68rem]"
           >
             <span>{p.soldOut ? "View piece" : "Enquire"}</span>

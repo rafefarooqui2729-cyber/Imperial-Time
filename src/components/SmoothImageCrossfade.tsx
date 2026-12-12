@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+
 type ImageSpec = {
   src: string;
   srcSet?: string;
@@ -10,6 +11,8 @@ type ImageSpec = {
 /**
  * Crossfades cleanly between watch images with a subtle settle scale while keeping
  * the previous image visible until the incoming asset has finished loading.
+ * Automatically accelerates when switching rapidly (e.g. during colour swipes)
+ * and prevents stale timers from reverting to an earlier asset.
  */
 export default function SmoothImageCrossfade({
   src,
@@ -30,11 +33,11 @@ export default function SmoothImageCrossfade({
 }) {
   const [displayed, setDisplayed] = useState<ImageSpec>({ src, srcSet, alt });
   const [readySrc, setReadySrc] = useState<string | null>(null);
+  const [rapid, setRapid] = useState(false);
   const incomingRef = useRef<HTMLImageElement>(null);
   const latestSrcRef = useRef(src);
+  const lastChangeRef = useRef(0);
   const rafRef = useRef<number | null>(null);
-  useLayoutEffect(() => {
-}, [src]);
 
   const isTransitioning = src !== displayed.src;
   const isIncomingReady = isTransitioning && readySrc === src;
@@ -61,41 +64,50 @@ export default function SmoothImageCrossfade({
   );
 
   useEffect(() => {
+    const now = performance.now();
+    const isRapid = lastChangeRef.current > 0 && now - lastChangeRef.current < 320;
+    lastChangeRef.current = now;
     latestSrcRef.current = src;
+
     if (!isTransitioning) {
       cancelPendingRaf();
       rafRef.current = requestAnimationFrame(() => {
         rafRef.current = null;
         if (latestSrcRef.current === src) {
           setReadySrc(null);
+          setRapid(false);
         }
       });
       return cancelPendingRaf;
     }
 
-    const img = incomingRef.current;
-    if (img?.complete && img.naturalWidth > 0) {
-      scheduleReady(src);
-    }
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null;
+      if (latestSrcRef.current !== src) return;
+      setRapid(isRapid);
+      const img = incomingRef.current;
+      if (img?.complete && img.naturalWidth > 0) {
+        setReadySrc(src);
+      }
+    });
 
     return cancelPendingRaf;
-  }, [cancelPendingRaf, isTransitioning, scheduleReady, src]);
+  }, [cancelPendingRaf, isTransitioning, src]);
 
   useEffect(() => {
     if (!isIncomingReady) return;
     const reduced =
       typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const timer = window.setTimeout(
-      () => {
-        if (latestSrcRef.current === src) {
-          setDisplayed({ src, srcSet, alt });
-          setReadySrc(null);
-        }
-      },
-      reduced ? 0 : 380,
-    );
+    const duration = reduced ? 0 : rapid ? 120 : 200;
+    const timer = window.setTimeout(() => {
+      if (latestSrcRef.current === src) {
+        setDisplayed({ src, srcSet, alt });
+        setReadySrc(null);
+        setRapid(false);
+      }
+    }, duration);
     return () => window.clearTimeout(timer);
-  }, [isIncomingReady, src, srcSet, alt]);
+  }, [isIncomingReady, rapid, src, srcSet, alt]);
 
   return (
     <div className="relative h-full w-full overflow-hidden">
@@ -107,7 +119,9 @@ export default function SmoothImageCrossfade({
         alt={displayed.alt}
         loading={loading}
         fetchPriority={fetchPriority}
-        className={`h-full w-full object-cover ${className}`}
+        decoding="async"
+        className={`h-full w-full select-none object-cover ${className}`}
+        draggable={false}
       />
       {isTransitioning && (
         // eslint-disable-next-line @next/next/no-img-element
@@ -119,16 +133,18 @@ export default function SmoothImageCrossfade({
           sizes={sizes}
           alt={alt}
           fetchPriority="high"
+          decoding="async"
+          draggable={false}
           onLoad={() => scheduleReady(src)}
-          className={`pointer-events-none absolute inset-0 h-full w-full object-cover transition-[opacity,transform] duration-[380ms] ease-[cubic-bezier(0.2,0.7,0.2,1)] motion-reduce:scale-100 motion-reduce:transition-none ${
-            isIncomingReady ? "scale-100 opacity-100" : "scale-[1.035] opacity-0"
-          } ${className}`}
+          className={`pointer-events-none absolute inset-0 h-full w-full select-none object-cover transition-[opacity,transform] ease-[cubic-bezier(0.2,0.7,0.2,1)] motion-reduce:scale-100 motion-reduce:transition-none ${
+            rapid ? "duration-[120ms]" : "duration-[200ms]"
+          } ${isIncomingReady ? "scale-100 opacity-100" : "scale-[1.025] opacity-0"} ${className}`}
           onError={() => {
-  if (latestSrcRef.current === src) {
-    cancelPendingRaf();
-    setReadySrc(null);
-  }
-}}
+            if (latestSrcRef.current === src) {
+              cancelPendingRaf();
+              setReadySrc(null);
+            }
+          }}
         />
       )}
     </div>

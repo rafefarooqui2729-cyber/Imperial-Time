@@ -3,6 +3,7 @@ import { and, eq, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { productColors } from "@/db/schema";
 import { apiError, parseId, readJson, withAdmin } from "@/lib/api";
+import { CACHE_TAGS, invalidateCache } from "@/lib/cache";
 import { PRODUCT_COLORS } from "@/lib/colors";
 import { colorUpdateInput } from "@/lib/validation";
 
@@ -54,5 +55,6 @@ export const PUT = withAdmin<P>(async (req, ctx) => {
     .returning();
 
   if (!row) return apiError(404, "Custom colour not found");
+  invalidateCache([CACHE_TAGS.colors], ["/", "/products", "/admin/products"]);
   return NextResponse.json(row);
 });

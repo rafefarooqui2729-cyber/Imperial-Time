@@ -1,19 +1,42 @@
 "use client";
 
 import { useEffect, useRef, type ReactNode } from "react";
-import gsap from "gsap";
-import { ScrollTrigger } from "gsap/ScrollTrigger";
-
-if (typeof window !== "undefined") gsap.registerPlugin(ScrollTrigger);
 
 const reduced = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** Fade/translate reveal on scroll. No-ops under prefers-reduced-motion. */
+type RevealCallback = () => void;
+const revealCallbacks = new WeakMap<Element, RevealCallback>();
+let sharedRevealObserver: IntersectionObserver | null = null;
+
+function getRevealObserver(): IntersectionObserver | null {
+  if (typeof window === "undefined" || !("IntersectionObserver" in window)) return null;
+  if (!sharedRevealObserver) {
+    sharedRevealObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const cb = revealCallbacks.get(entry.target);
+          sharedRevealObserver?.unobserve(entry.target);
+          revealCallbacks.delete(entry.target);
+          cb?.();
+        }
+      },
+      { rootMargin: "0px 0px -8% 0px", threshold: 0.01 },
+    );
+  }
+  return sharedRevealObserver;
+}
+
+/**
+ * Lightweight fade/translate reveal on scroll using a shared IntersectionObserver.
+ * Elements already inside or near the initial viewport stay visible immediately
+ * so above-the-fold content and LCP never suffer an opacity-0 delay.
+ */
 export function Reveal({
   children,
   className,
   delay = 0,
-  y = 36,
+  y = 28,
 }: {
   children: ReactNode;
   className?: string;
@@ -21,25 +44,41 @@ export function Reveal({
   y?: number;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     const el = ref.current;
     if (!el || reduced()) return;
-    const ctx = gsap.context(() => {
-      gsap.fromTo(
-        el,
-        { y, opacity: 0 },
-        {
-          y: 0,
-          opacity: 1,
-          duration: 1.1,
-          delay,
-          ease: "power3.out",
-          scrollTrigger: { trigger: el, start: "top 90%", once: true },
-        },
-      );
-    }, el);
-    return () => ctx.revert();
+
+    const rect = el.getBoundingClientRect();
+    if (rect.top < window.innerHeight * 0.96) return;
+
+    const io = getRevealObserver();
+if (!io) return;
+
+el.style.willChange = "transform, opacity";
+el.style.opacity = "0";
+el.style.transform = `translate3d(0, ${y}px, 0)`;
+el.style.transition = `opacity 720ms cubic-bezier(0.2, 0.7, 0.2, 1) ${Math.round(delay * 1000)}ms, transform 720ms cubic-bezier(0.2, 0.7, 0.2, 1) ${Math.round(delay * 1000)}ms`;
+    let cleanupTimer = 0;
+    revealCallbacks.set(el, () => {
+      el.style.opacity = "1";
+      el.style.transform = "translate3d(0, 0, 0)";
+      cleanupTimer = window.setTimeout(() => {
+        el.style.willChange = "auto";
+        el.style.transition = "";
+        el.style.transform = "";
+        el.style.opacity = "";
+      }, 780 + Math.round(delay * 1000));
+    });
+    io.observe(el);
+
+    return () => {
+      window.clearTimeout(cleanupTimer);
+      io.unobserve(el);
+      revealCallbacks.delete(el);
+    };
   }, [delay, y]);
+
   return (
     <div ref={ref} className={className} data-reveal>
       {children}
@@ -55,18 +94,31 @@ export function Parallax({ children, className, amount = 8 }: { children: ReactN
     const f = frame.current;
     const i = inner.current;
     if (!f || !i || reduced()) return;
-    const ctx = gsap.context(() => {
-      gsap.fromTo(
-        i,
-        { yPercent: amount * -0.5 },
-        {
-          yPercent: amount * 0.5,
-          ease: "none",
-          scrollTrigger: { trigger: f, start: "top bottom", end: "bottom top", scrub: 0.6 },
-        },
-      );
-    }, f);
-    return () => ctx.revert();
+
+    let cancelled = false;
+    let revertCtx: (() => void) | undefined;
+
+    void Promise.all([import("gsap"), import("gsap/ScrollTrigger")]).then(([{ default: gsap }, { ScrollTrigger }]) => {
+      if (cancelled) return;
+      gsap.registerPlugin(ScrollTrigger);
+      const ctx = gsap.context(() => {
+        gsap.fromTo(
+          i,
+          { yPercent: amount * -0.5 },
+          {
+            yPercent: amount * 0.5,
+            ease: "none",
+            scrollTrigger: { trigger: f, start: "top bottom", end: "bottom top", scrub: 0.6 },
+          },
+        );
+      }, f);
+      revertCtx = () => ctx.revert();
+    });
+
+    return () => {
+      cancelled = true;
+      revertCtx?.();
+    };
   }, [amount]);
   return (
     <div ref={frame} className={`overflow-hidden ${className ?? ""}`}>
@@ -84,37 +136,43 @@ export function HeroIntro({ children, className }: { children: ReactNode; classN
     const el = ref.current;
     if (!el || reduced()) return;
 
-    let ctx: gsap.Context | null = null;
+    let cancelled = false;
+    let revertCtx: (() => void) | undefined;
     let played = false;
 
     const play = () => {
-      if (played || !el) return;
+      if (played || cancelled || !el) return;
       played = true;
-      ctx = gsap.context(() => {
-        gsap.fromTo(
-          "[data-hero]",
-          { y: 20, opacity: 0 },
-          {
-            y: 0,
-            opacity: 1,
-            duration: 0.9,
-            stagger: 0.1,
-            ease: "power3.out",
-            clearProps: "transform,opacity",
-          },
-        );
-      }, el);
+      void import("gsap").then(({ default: gsap }) => {
+        if (cancelled) return;
+        const ctx = gsap.context(() => {
+          gsap.fromTo(
+            "[data-hero]",
+            { y: 12, opacity: 0.92 },
+            {
+              y: 0,
+              opacity: 1,
+              duration: 0.5,
+              stagger: 0.06,
+              ease: "power3.out",
+              clearProps: "transform,opacity",
+            },
+          );
+        }, el);
+        revertCtx = () => ctx.revert();
+      });
     };
 
-    // Wait for the initial site curtain to begin lifting on first visit, or
-    // run immediately if the curtain was already dismissed in this session.
     const loaderSkipped = document.documentElement.dataset.loaderSeen === "1" || window.__itlLoaderLeaving;
     if (loaderSkipped) {
       play();
-      return () => ctx?.revert();
+      return () => {
+        cancelled = true;
+        revertCtx?.();
+      };
     }
 
-    const fallback = window.setTimeout(play, 2500);
+    const fallback = window.setTimeout(play, 700);
     const onLeaving = () => {
       window.clearTimeout(fallback);
       play();
@@ -122,9 +180,10 @@ export function HeroIntro({ children, className }: { children: ReactNode; classN
     window.addEventListener("itl:loader-leaving", onLeaving, { once: true });
 
     return () => {
+      cancelled = true;
       window.clearTimeout(fallback);
       window.removeEventListener("itl:loader-leaving", onLeaving);
-      ctx?.revert();
+      revertCtx?.();
     };
   }, []);
   return (

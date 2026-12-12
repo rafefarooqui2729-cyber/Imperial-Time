@@ -130,16 +130,19 @@ function FrameGovernor({ active, fps = 30 }: { active: boolean; fps?: number }) 
 function ResponsiveRig({
   active,
   animate,
+  lowPower,
   mediaFrame,
   onReady,
 }: {
   active: boolean;
   animate: boolean;
+  lowPower: boolean;
   mediaFrame: MediaFrame | null;
   onReady: () => void;
 }) {
   const group = useRef<Group>(null);
   const pointer = useRef({ x: 0, y: 0 });
+  const scrollRef = useRef(0);
   const [prepared, setPrepared] = useState(false);
   const framesPainted = useRef(0);
   const readySent = useRef(false);
@@ -194,12 +197,27 @@ function ResponsiveRig({
 
   useEffect(() => {
     if (!animate) return;
+    let vh = Math.max(window.innerHeight, 1);
+    const updateScroll = () => {
+      scrollRef.current = Math.min(window.scrollY / vh, 1.2);
+    };
+    const updateResize = () => {
+      vh = Math.max(window.innerHeight, 1);
+      updateScroll();
+    };
     const onMove = (e: PointerEvent) => {
       pointer.current.x = (e.clientX / window.innerWidth) * 2 - 1;
       pointer.current.y = -((e.clientY / window.innerHeight) * 2 - 1);
     };
+    updateScroll();
     window.addEventListener("pointermove", onMove, { passive: true });
-    return () => window.removeEventListener("pointermove", onMove);
+    window.addEventListener("scroll", updateScroll, { passive: true });
+    window.addEventListener("resize", updateResize, { passive: true });
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("scroll", updateScroll);
+      window.removeEventListener("resize", updateResize);
+    };
   }, [animate]);
 
   useFrame((state, rawDt) => {
@@ -216,7 +234,7 @@ function ResponsiveRig({
 
     const dt = Math.min(rawDt, 0.05);
     const t = state.clock.elapsedTime;
-    const scroll = Math.min(window.scrollY / Math.max(window.innerHeight, 1), 1.2);
+    const scroll = scrollRef.current;
     // Phones use a quieter parallax so the product stays the subject.
     const intensity = isMobile ? 0.42 : 1;
 
@@ -271,6 +289,7 @@ function ResponsiveRig({
         onReady={handlePrepared}
         showTime
         reducedMotion={!animate}
+        lowPower={lowPower}
         active={active}
       />
     </group>
@@ -293,10 +312,10 @@ export default function HeroScene({
   return (
     <Canvas
       frameloop={animate ? (active ? (lowPower ? "demand" : "always") : "never") : "demand"}
-      dpr={lowPower ? [1, 2] : [1, 1.85]}
+      dpr={lowPower ? [1, 1.4] : [1, 1.85]}
       camera={{ position: [0, 0, 8.4], fov: 26 }}
       gl={{
-        antialias: true,
+        antialias: !lowPower,
         alpha: true,
         powerPreference: lowPower ? "default" : "high-performance",
         toneMapping: ACESFilmicToneMapping,
@@ -315,14 +334,14 @@ export default function HeroScene({
       <spotLight position={[4.5, 5.5, 6]} angle={0.42} penumbra={1} intensity={95} color="#fff0d8" />
       <directionalLight position={[-5, 2.5, 2]} intensity={1.25} color="#c46a7a" />
       <directionalLight position={[0, -3.5, 4]} intensity={0.4} color="#e6ebf2" />
-      <Environment resolution={lowPower ? 128 : 256} frames={1}>
+      <Environment resolution={lowPower ? 32 : 128} frames={1}>
         <Lightformer form="rect" intensity={5.2} position={[1, 5, 4]} scale={[10, 3, 1]} color="#fff3df" />
         <Lightformer form="rect" intensity={2.8} position={[-6, 0.5, 2.5]} scale={[2.5, 8, 1]} color="#ffffff" />
         <Lightformer form="rect" intensity={2.4} position={[6, 1, -2]} scale={[2, 8, 1]} color="#d98a98" />
         <Lightformer form="circle" intensity={2.2} position={[0, -4, 3]} scale={4} color="#ffffff" />
       </Environment>
       <Suspense fallback={null}>
-        <ResponsiveRig active={active} animate={animate} mediaFrame={mediaFrame} onReady={onReady} />
+        <ResponsiveRig active={active} animate={animate} lowPower={lowPower} mediaFrame={mediaFrame} onReady={onReady} />
       </Suspense>
     </Canvas>
   );

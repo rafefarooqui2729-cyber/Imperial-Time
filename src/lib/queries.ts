@@ -1,10 +1,11 @@
 import "server-only";
 import { cache } from "react";
+import { unstable_cache } from "next/cache";
 import { and, asc, desc, eq, gte, ilike, lte, ne, or, sql, count, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { brands, categories, productColors, products, type Spec } from "@/db/schema";
+import { CACHE_TAGS } from "@/lib/cache";
 import {
-  PRODUCT_COLORS,
   colorBySlug,
   mergeColorLibraries,
   resolveColorInput,
@@ -63,6 +64,11 @@ const productColumns = {
 
 type Row = Omit<ProductItem, "price"> & { price: string | null };
 const map = (r: Row): ProductItem => ({ ...r, price: r.price === null ? null : Number(r.price) });
+const reviveDates = (item: ProductItem): ProductItem => ({
+  ...item,
+  createdAt: item.createdAt instanceof Date ? item.createdAt : new Date(item.createdAt),
+  updatedAt: item.updatedAt instanceof Date ? item.updatedAt : new Date(item.updatedAt),
+});
 
 function baseSelect() {
   return db
@@ -95,7 +101,7 @@ export type ProductFilters = {
 
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
-export async function listProducts(f: ProductFilters = {}) {
+async function runListProducts(f: ProductFilters = {}) {
   const pageSize = Math.min(Math.max(f.pageSize ?? 12, 1), 60);
   const page = Math.max(f.page ?? 1, 1);
   const conds: (SQL | undefined)[] = [];
@@ -157,18 +163,42 @@ export async function listProducts(f: ProductFilters = {}) {
           ? [asc(products.name)]
           : [desc(products.createdAt), desc(products.id)];
 
+  const needsBrandJoin = Boolean(q || f.brand || f.brandCustom);
+  const needsCategoryJoin = Boolean(f.category || f.categoryCustom);
+
+  const countQuery = (() => {
+    if (needsBrandJoin && needsCategoryJoin) {
+      return db
+        .select({ n: count() })
+        .from(products)
+        .innerJoin(brands, eq(products.brandId, brands.id))
+        .leftJoin(categories, eq(products.categoryId, categories.id))
+        .where(where);
+    }
+    if (needsBrandJoin) {
+      return db
+        .select({ n: count() })
+        .from(products)
+        .innerJoin(brands, eq(products.brandId, brands.id))
+        .where(where);
+    }
+    if (needsCategoryJoin) {
+      return db
+        .select({ n: count() })
+        .from(products)
+        .leftJoin(categories, eq(products.categoryId, categories.id))
+        .where(where);
+    }
+    return db.select({ n: count() }).from(products).where(where);
+  })();
+
   const [rows, totalRows] = await Promise.all([
     baseSelect()
       .where(where)
       .orderBy(...order)
       .limit(pageSize)
       .offset((page - 1) * pageSize),
-    db
-      .select({ n: count() })
-      .from(products)
-      .innerJoin(brands, eq(products.brandId, brands.id))
-      .leftJoin(categories, eq(products.categoryId, categories.id))
-      .where(where),
+    countQuery,
   ]);
   const total = totalRows[0]?.n ?? 0;
   return {
@@ -180,9 +210,40 @@ export async function listProducts(f: ProductFilters = {}) {
   };
 }
 
+const listProductsCached = unstable_cache(
+  async (serializedKey: string) => runListProducts(JSON.parse(serializedKey) as ProductFilters),
+  ["list-products"],
+  { tags: [CACHE_TAGS.products, CACHE_TAGS.brands, CACHE_TAGS.categories, CACHE_TAGS.colors], revalidate: 120 },
+);
+
+export const listProducts = cache(async (f: ProductFilters = {}) => {
+  const res = await listProductsCached(JSON.stringify(f));
+  return { ...res, items: res.items.map(reviveDates) };
+});
+
+const getProductCountCached = unstable_cache(
+  async () => {
+    const [row] = await db.select({ n: count() }).from(products);
+    return row?.n ?? 0;
+  },
+  ["product-count"],
+  { tags: [CACHE_TAGS.products], revalidate: 120 },
+);
+
+export const getProductCount = cache(async () => getProductCountCached());
+
+const getProductBySlugCached = unstable_cache(
+  async (slug: string) => {
+    const rows = await baseSelect().where(eq(products.slug, slug)).limit(1);
+    return rows[0] ? map(rows[0]) : null;
+  },
+  ["product-by-slug"],
+  { tags: [CACHE_TAGS.products, CACHE_TAGS.brands, CACHE_TAGS.categories], revalidate: 120 },
+);
+
 export const getProductBySlug = cache(async (slug: string) => {
-  const rows = await baseSelect().where(eq(products.slug, slug)).limit(1);
-  return rows[0] ? map(rows[0]) : null;
+  const item = await getProductBySlugCached(slug);
+  return item ? reviveDates(item) : null;
 });
 
 export async function getProductById(id: number) {
@@ -190,89 +251,136 @@ export async function getProductById(id: number) {
   return rows[0] ? map(rows[0]) : null;
 }
 
+const getRelatedProductsCached = unstable_cache(
+  async (id: number, brandId: number, categoryId: number | null, limit: number) => {
+    const rows = await baseSelect()
+      .where(
+        and(
+          ne(products.id, id),
+          categoryId
+            ? or(eq(products.brandId, brandId), eq(products.categoryId, categoryId))
+            : eq(products.brandId, brandId),
+        ),
+      )
+      .orderBy(desc(products.featured), desc(products.createdAt))
+      .limit(limit);
+    return rows.map(map);
+  },
+  ["related-products"],
+  { tags: [CACHE_TAGS.products, CACHE_TAGS.brands, CACHE_TAGS.categories], revalidate: 120 },
+);
+
 export async function getRelatedProducts(p: ProductItem, limit = 4) {
-  const rows = await baseSelect()
-    .where(
-      and(
-        ne(products.id, p.id),
-        p.categoryId
-          ? or(eq(products.brandId, p.brandId), eq(products.categoryId, p.categoryId))
-          : eq(products.brandId, p.brandId),
-      ),
-    )
-    .orderBy(desc(products.featured), desc(products.createdAt))
-    .limit(limit);
-  return rows.map(map);
+  const items = await getRelatedProductsCached(p.id, p.brandId, p.categoryId, limit);
+  return items.map(reviveDates);
 }
 
-export async function getFeaturedProducts(limit = 6) {
-  const rows = await baseSelect()
-    .where(eq(products.featured, true))
-    .orderBy(desc(products.createdAt))
-    .limit(limit);
-  return rows.map(map);
-}
+const getFeaturedProductsCached = unstable_cache(
+  async (limit: number) => {
+    const rows = await baseSelect()
+      .where(eq(products.featured, true))
+      .orderBy(desc(products.createdAt))
+      .limit(limit);
+    return rows.map(map);
+  },
+  ["featured-products"],
+  { tags: [CACHE_TAGS.products, CACHE_TAGS.brands, CACHE_TAGS.categories], revalidate: 120 },
+);
 
-export async function listBrands() {
-  return db
-    .select({
-      id: brands.id,
-      name: brands.name,
-      slug: brands.slug,
-      description: brands.description,
-      logoUrl: brands.logoUrl,
-      productCount: sql<number>`count(${products.id})::int`,
-    })
-    .from(brands)
-    .leftJoin(products, eq(products.brandId, brands.id))
-    .groupBy(brands.id)
-    .orderBy(asc(brands.name));
-}
-
-export async function listCategories() {
-  return db
-    .select({
-      id: categories.id,
-      name: categories.name,
-      slug: categories.slug,
-      description: categories.description,
-      productCount: sql<number>`count(${products.id})::int`,
-    })
-    .from(categories)
-    .leftJoin(products, eq(products.categoryId, categories.id))
-    .groupBy(categories.id)
-    .orderBy(asc(categories.name));
-}
-
-export const getBrandBySlug = cache(async (slug: string) => {
-  const rows = await db.select().from(brands).where(eq(brands.slug, slug)).limit(1);
-  return rows[0] ?? null;
+export const getFeaturedProducts = cache(async (limit = 6) => {
+  const items = await getFeaturedProductsCached(limit);
+  return items.map(reviveDates);
 });
+
+const listBrandsCached = unstable_cache(
+  async () =>
+    db
+      .select({
+        id: brands.id,
+        name: brands.name,
+        slug: brands.slug,
+        description: brands.description,
+        logoUrl: brands.logoUrl,
+        productCount: sql<number>`count(${products.id})::int`,
+      })
+      .from(brands)
+      .leftJoin(products, eq(products.brandId, brands.id))
+      .groupBy(brands.id)
+      .orderBy(asc(brands.name)),
+  ["list-brands"],
+  { tags: [CACHE_TAGS.brands, CACHE_TAGS.products], revalidate: 120 },
+);
+
+export const listBrands = cache(async () => listBrandsCached());
+
+const listCategoriesCached = unstable_cache(
+  async () =>
+    db
+      .select({
+        id: categories.id,
+        name: categories.name,
+        slug: categories.slug,
+        description: categories.description,
+        productCount: sql<number>`count(${products.id})::int`,
+      })
+      .from(categories)
+      .leftJoin(products, eq(products.categoryId, categories.id))
+      .groupBy(categories.id)
+      .orderBy(asc(categories.name)),
+  ["list-categories"],
+  { tags: [CACHE_TAGS.categories, CACHE_TAGS.products], revalidate: 120 },
+);
+
+export const listCategories = cache(async () => listCategoriesCached());
+
+const getBrandBySlugCached = unstable_cache(
+  async (slug: string) => {
+    const rows = await db.select().from(brands).where(eq(brands.slug, slug)).limit(1);
+    return rows[0] ?? null;
+  },
+  ["brand-by-slug"],
+  { tags: [CACHE_TAGS.brands], revalidate: 120 },
+);
+
+export const getBrandBySlug = cache(async (slug: string) => getBrandBySlugCached(slug));
+
+const getAllColorOptionsCached = unstable_cache(
+  async (): Promise<ColorOption[]> => {
+    const custom = await db
+      .select({
+        id: productColors.id,
+        name: productColors.name,
+        slug: productColors.slug,
+        hex: productColors.hex,
+      })
+      .from(productColors)
+      .orderBy(asc(productColors.createdAt), asc(productColors.id));
+    return mergeColorLibraries(custom);
+  },
+  ["all-color-options"],
+  { tags: [CACHE_TAGS.colors], revalidate: 300 },
+);
 
 /** Full runtime colour library: 12 predefined colours + database-backed custom colours. */
-export const getAllColorOptions = cache(async (): Promise<ColorOption[]> => {
-  const custom = await db
-    .select({
-      id: productColors.id,
-      name: productColors.name,
-      slug: productColors.slug,
-      hex: productColors.hex,
-    })
-    .from(productColors)
-    .orderBy(asc(productColors.createdAt), asc(productColors.id));
-  return mergeColorLibraries(custom);
-});
+export const getAllColorOptions = cache(async (): Promise<ColorOption[]> => getAllColorOptionsCached());
+
+const listProductColorsCached = unstable_cache(
+  async () => {
+    const [slugRows, allColors] = await Promise.all([
+      db.execute<{ slug: string }>(
+        sql`select distinct jsonb_array_elements_text(${products.colors}) as slug from ${products}`,
+      ),
+      getAllColorOptionsCached(),
+    ]);
+    const present = new Set(slugRows.rows.map((r) => r.slug));
+    return allColors.filter((c) => present.has(c.slug)).map(({ name, slug }) => ({ name, slug }));
+  },
+  ["list-product-colors"],
+  { tags: [CACHE_TAGS.products, CACHE_TAGS.colors], revalidate: 120 },
+);
 
 /** Colours at least one product is genuinely available in, in combined palette order. */
-export async function listProductColors() {
-  const [rows, allColors] = await Promise.all([
-    db.select({ colors: products.colors }).from(products),
-    getAllColorOptions(),
-  ]);
-  const present = new Set<string>();
-  for (const row of rows) for (const slug of row.colors ?? []) present.add(slug);
-  return allColors.filter((c) => present.has(c.slug)).map(({ name, slug }) => ({ name, slug }));
-}
+export const listProductColors = cache(async () => listProductColorsCached());
 
 export async function getDashboardStats() {
   const [[totals], [brandTotals], [categoryTotals], recent, recentUpdated] = await Promise.all([

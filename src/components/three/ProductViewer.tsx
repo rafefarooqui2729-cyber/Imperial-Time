@@ -63,12 +63,14 @@ export default function ProductViewer({
   poster,
   note,
   credit,
+  active: viewerActive = true,
 }: {
   modelUrl: string;
   name: string;
   poster?: string;
   note?: string;
   credit?: string;
+  active?: boolean;
 }) {
   const api = useRef<ViewerApi>(null);
   const wrap = useRef<HTMLDivElement>(null);
@@ -95,7 +97,7 @@ export default function ProductViewer({
   const placeholder = modelUrl === "dev:placeholder";
   // On touch devices the viewer stays inert (so the page can scroll) until the user opts in.
   const interactive = !coarse || activated;
-  const activeForRender = inView && tabVisible;
+  const activeForRender = inView && tabVisible && viewerActive;
 
   // `useProgress` is global to drei; only surface it when the tracked item is
   // actually this model, and never invent a percentage if none is available.

@@ -25,18 +25,18 @@ export default async function Home() {
         colorOptions: PRODUCT_COLORS,
       })
     : (async () => {
-        const { getAllColorOptions, getFeaturedProducts, listBrands, listCategories, listProducts } =
+        const { getAllColorOptions, getFeaturedProducts, getProductCount, listBrands, listCategories } =
           await import("@/lib/queries");
 
-        const [featured, brands, categories, totals, colorOptions] = await Promise.all([
+        const [featured, brands, categories, totalProducts, colorOptions] = await Promise.all([
           getFeaturedProducts(6),
           listBrands(),
           listCategories(),
-          listProducts({ pageSize: 1 }),
+          getProductCount(),
           getAllColorOptions(),
         ]);
 
-        return { featured, brands, categories, totals, colorOptions };
+        return { featured, brands, categories, totals: { total: totalProducts }, colorOptions };
       })();
 
   const [{ featured, brands, categories, totals, colorOptions }, settings] = await Promise.all([

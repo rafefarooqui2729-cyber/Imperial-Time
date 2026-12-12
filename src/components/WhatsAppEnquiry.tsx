@@ -9,21 +9,28 @@ export default function WhatsAppEnquiry({
   configured,
   variant = "solid",
   className = "",
+  onEnquire,
 }: {
   href: string;
   label?: string;
   configured: boolean;
   variant?: "solid" | "line";
   className?: string;
+  onEnquire?: () => void;
 }) {
-  const [opened, setOpened] = useState(false);
+  const [openedForHref, setOpenedForHref] = useState<string | null>(null);
+  const opened = openedForHref === href;
+
   return (
     <div className={className}>
       <a
         href={href}
         target="_blank"
         rel="noopener noreferrer"
-        onClick={() => setOpened(true)}
+        onClick={() => {
+          setOpenedForHref(href);
+          onEnquire?.();
+        }}
         className={`btn w-full gap-3 ${variant === "solid" ? "btn-whatsapp" : "btn-line"}`}
       >
         <MessageCircle size={16} aria-hidden /> {label}

@@ -1,8 +1,10 @@
 import "server-only";
 import { cache } from "react";
+import { unstable_cache } from "next/cache";
 import { eq, inArray } from "drizzle-orm";
 import { headers } from "next/headers";
 import { settings } from "@/db/schema";
+import { CACHE_TAGS, invalidateCache } from "@/lib/cache";
 
 const isDemoMode = process.env.DEMO_MODE === "true";
 
@@ -68,35 +70,44 @@ function defaults(): SiteSettings {
   };
 }
 
+const loadCachedSettings = unstable_cache(
+  async (): Promise<SiteSettings> => {
+    const result = defaults();
+    if (isDemoMode) return result;
+
+    try {
+      const { db } = await import("@/db");
+      const rows = await db
+        .select({ key: settings.key, value: settings.value })
+        .from(settings)
+        .where(inArray(settings.key, Object.keys(SETTING_KEYS) as SettingKey[]));
+
+      for (const row of rows) {
+        const field = SETTING_KEYS[row.key as SettingKey];
+        if (!field) continue;
+        if (row.key === "whatsapp_number") result.whatsappNumber = row.value.replace(/\D/g, "");
+        else if (row.key === "seo_description") result.seoDescription = row.value.trim() || DEFAULT_SEO_DESCRIPTION;
+        else if (row.key === "hero_intro") result.heroIntro = row.value.trim() || DEFAULT_HERO_INTRO;
+        else result[field] = row.value.trim();
+      }
+    } catch {
+      // Keep environment defaults; the catalogue shows its own connection error.
+    }
+
+    return result;
+  },
+  ["site-settings"],
+  { tags: [CACHE_TAGS.settings], revalidate: 300 },
+);
+
 /**
- * All public-site settings in one per-request cached query. Database failures
- * fall back to environment defaults so the storefront stays readable while the
- * catalogue itself still surfaces its own error state.
+ * All public-site settings in one per-request + cross-request cached query.
+ * Database failures fall back to environment defaults so the storefront stays
+ * readable while the catalogue itself still surfaces its own error state.
  */
 export const getSiteSettings = cache(async (): Promise<SiteSettings> => {
-  const result = defaults();
-  if (isDemoMode) return result;
-
-  try {
-    const { db } = await import("@/db");
-    const rows = await db
-      .select({ key: settings.key, value: settings.value })
-      .from(settings)
-      .where(inArray(settings.key, Object.keys(SETTING_KEYS) as SettingKey[]));
-
-    for (const row of rows) {
-      const field = SETTING_KEYS[row.key as SettingKey];
-      if (!field) continue;
-      if (row.key === "whatsapp_number") result.whatsappNumber = row.value.replace(/\D/g, "");
-      else if (row.key === "seo_description") result.seoDescription = row.value.trim() || DEFAULT_SEO_DESCRIPTION;
-      else if (row.key === "hero_intro") result.heroIntro = row.value.trim() || DEFAULT_HERO_INTRO;
-      else result[field] = row.value.trim();
-    }
-  } catch {
-    // Keep environment defaults; the catalogue shows its own connection error.
-  }
-
-  return result;
+  if (isDemoMode) return defaults();
+  return loadCachedSettings();
 });
 
 /** Persist the complete settings form in a single transaction. */
@@ -128,6 +139,7 @@ export async function saveSiteSettings(input: {
         .onConflictDoUpdate({ target: settings.key, set: { value: row.value } });
     }
   });
+  invalidateCache([CACHE_TAGS.settings], ["/", "/contact", "/admin/settings", "/admin/dashboard"]);
 }
 
 /** Business WhatsApp number (digits only). */

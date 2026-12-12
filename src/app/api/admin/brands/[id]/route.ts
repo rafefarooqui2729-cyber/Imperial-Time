@@ -3,6 +3,7 @@ import { count, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { brands, products } from "@/db/schema";
 import { apiError, parseId, readJson, withAdmin } from "@/lib/api";
+import { CACHE_TAGS, invalidateCache } from "@/lib/cache";
 import { deleteMediaUrls, isManagedMediaUrl } from "@/lib/media";
 import { slugify } from "@/lib/utils";
 import { taxonomyInput } from "@/lib/validation";
@@ -26,7 +27,7 @@ export const PUT = withAdmin<P>(async (req, ctx) => {
   const slug = input.slug ?? slugify(input.name);
   if (!slug) return apiError(400, "Could not derive a slug from the name");
   const [current] = await db
-    .select({ logoUrl: brands.logoUrl })
+    .select({ slug: brands.slug, logoUrl: brands.logoUrl })
     .from(brands)
     .where(eq(brands.id, id))
     .limit(1);
@@ -37,7 +38,17 @@ export const PUT = withAdmin<P>(async (req, ctx) => {
     .where(eq(brands.id, id))
     .returning({ id: brands.id });
   if (!row) return apiError(404, "Not found");
-  if (current.logoUrl && current.logoUrl !== input.logoUrl) await deleteUnreferencedLogo(current.logoUrl);
+  invalidateCache(
+    [CACHE_TAGS.brands, CACHE_TAGS.products],
+    ["/", "/brands", `/brands/${current.slug}`, `/brands/${slug}`, "/products", "/admin/brands", "/admin/dashboard"],
+  );
+  if (current.logoUrl && current.logoUrl !== input.logoUrl) {
+    try {
+      await deleteUnreferencedLogo(current.logoUrl);
+    } catch (error) {
+      console.error("[admin/brands] logo cleanup failed", error);
+    }
+  }
   return NextResponse.json(row);
 });
 
@@ -56,6 +67,11 @@ export const DELETE = withAdmin<P>(async (_req, ctx) => {
   }
   const [row] = await db.delete(brands).where(eq(brands.id, id)).returning({ id: brands.id, logoUrl: brands.logoUrl });
   if (!row) return apiError(404, "Not found");
-  await deleteUnreferencedLogo(row.logoUrl);
+  invalidateCache([CACHE_TAGS.brands], ["/", "/brands", "/products", "/admin/brands", "/admin/dashboard"]);
+  try {
+    await deleteUnreferencedLogo(row.logoUrl);
+  } catch (error) {
+    console.error("[admin/brands] logo cleanup failed", error);
+  }
   return NextResponse.json({ ok: true });
 });

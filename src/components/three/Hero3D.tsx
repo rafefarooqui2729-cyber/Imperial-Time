@@ -60,6 +60,7 @@ export default function Hero3D() {
   const env = useSyncExternalStore(subscribeNoop, readEnv, () => "ssr");
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [mount3d, setMount3d] = useState(false);
   const [inView, setInView] = useState(true);
   const [tabVisible, setTabVisible] = useState(true);
   const [poster, setPoster] = useState<string>(HERO_WATCH.poster);
@@ -69,7 +70,7 @@ export default function Hero3D() {
   const animate = env !== "ssr" && env[0] === "0";
   const lowPower = env !== "ssr" && env[1] === "1";
   const unsupported = env !== "ssr" && env[2] === "1";
-  const started = env !== "ssr" && !unsupported;
+  const started = env !== "ssr" && !unsupported && mount3d;
   const mode: Mode = unsupported || failed ? "static" : started ? (ready ? "ready" : "loading") : "pending";
 
   const handleReady = useCallback(() => {
@@ -144,6 +145,45 @@ export default function Hero3D() {
     };
   }, []);
 
+  // Defer Three.js / WebGL initialization until after initial paint & load/idle so
+  // the poster + headline paint immediately without blocking user interactions.
+  useEffect(() => {
+    if (env === "ssr" || unsupported) return;
+    let cancelled = false;
+    let timer = 0;
+    let idleId = 0;
+    const start = () => {
+      if (!cancelled) setMount3d(true);
+    };
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    const schedule = () => {
+      const delay = lowPower ? 700 : 180;
+      timer = window.setTimeout(() => {
+        if (typeof w.requestIdleCallback === "function") {
+          idleId = w.requestIdleCallback(start, { timeout: 1000 });
+        } else {
+          start();
+        }
+      }, delay);
+    };
+    if (document.readyState === "complete") {
+      schedule();
+    } else {
+      window.addEventListener("load", schedule, { once: true });
+    }
+    return () => {
+      cancelled = true;
+      window.removeEventListener("load", schedule);
+      window.clearTimeout(timer);
+      if (idleId && typeof w.cancelIdleCallback === "function") {
+        w.cancelIdleCallback(idleId);
+      }
+    };
+  }, [env, lowPower, unsupported]);
+
   // The poster is a safe fallback, so a stalled GLB stops blocking rather
   // than leaving the hero in limbo.
   useEffect(() => {
@@ -158,7 +198,6 @@ export default function Hero3D() {
     if (ready || failed || unsupported) announceHeroReady();
   }, [ready, failed, unsupported]);
 
-  const showFallbackPoster = unsupported || failed;
   // Mobile text scrim, anchored to the measured copy line. Kept inline so the
   // gradient always matches the live layout instead of a fixed breakpoint.
   const scrimStyle = mediaFrame
@@ -177,18 +216,24 @@ export default function Hero3D() {
       data-hero-3d={mode}
       data-hero-model={HERO_WATCH.modelUrl}
     >
-      {showFallbackPoster && (
-        <div className="hero-poster-frame">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={poster}
-            alt={HERO_WATCH.posterAlt}
-            onError={() => setPoster("/images/hero-poster.jpg")}
-            fetchPriority="high"
-            className="h-full w-full object-contain object-center p-4"
-          />
-        </div>
-      )}
+      {/* Always render the lightweight poster immediately for instant LCP while
+          the interactive 3D watch prepares asynchronously, then crossfade out. */}
+      <div
+        className={`hero-poster-frame transition-opacity duration-500 ${
+          ready && !failed ? "pointer-events-none opacity-0" : "opacity-100"
+        }`}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={poster}
+          alt={HERO_WATCH.posterAlt}
+          onError={() => setPoster("/images/hero-poster.jpg")}
+          loading="eager"
+          fetchPriority="high"
+          decoding="async"
+          className="h-full w-full object-contain object-center p-4 md:object-[72%_50%] md:p-8"
+        />
+      </div>
 
       {started && !failed && (
         <div

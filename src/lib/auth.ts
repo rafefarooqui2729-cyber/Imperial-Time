@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { SignJWT, jwtVerify } from "jose";
@@ -115,7 +116,7 @@ export async function destroySession() {
 
 export type Session = { id: number; email: string };
 
-export async function getSession(): Promise<Session | null> {
+export const getSession = cache(async (): Promise<Session | null> => {
   if (process.env.DEMO_MODE === "true") return null;
   const { db } = await import("@/db");
   const jar = await cookies();
@@ -134,7 +135,7 @@ export async function getSession(): Promise<Session | null> {
   } catch {
     return null;
   }
-}
+});
 
 /** For server components / pages inside /admin. */
 export async function requireAdminPage(): Promise<Session> {
