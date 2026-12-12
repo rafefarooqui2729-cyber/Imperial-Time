@@ -34,7 +34,8 @@ function readEnv(): string {
   const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
   const cores = navigator.hardwareConcurrency ?? 8;
   const coarse = window.matchMedia("(pointer: coarse)").matches;
-  const lowPower = window.innerWidth < 768 || cores <= 4 || coarse;
+  const deviceMemory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
+  const lowPower = cores <= 4 || deviceMemory <= 4 || (coarse && deviceMemory <= 6 && cores <= 6);
   const unsupported = !!conn?.saveData || !webglAvailable();
   cachedEnv = `${reduced ? 1 : 0}${lowPower ? 1 : 0}${unsupported ? 1 : 0}`;
   return cachedEnv;
