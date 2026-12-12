@@ -12,9 +12,13 @@ export async function apiRequest<T = unknown>(url: string, method: string, body?
   } catch {
     data = null;
   }
-  if (res.status === 401 && typeof window !== "undefined") {
-    window.location.replace(new URL("/admin/login", window.location.origin).toString());
-  }
+  if (
+  res.status === 401 &&
+  typeof window !== "undefined" &&
+  url !== "/api/admin/login"
+) {
+  window.location.replace("/admin/login");
+}
   if (!res.ok) throw new Error(data?.error ?? `Request failed (${res.status})`);
   return data as T;
 }

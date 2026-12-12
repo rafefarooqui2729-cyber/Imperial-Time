@@ -46,7 +46,7 @@ export class UploadError extends Error {
 /** True when a Blob store credential is available (static token or Vercel OIDC). */
 export function blobStoreConfigured(): boolean {
   if (process.env.BLOB_READ_WRITE_TOKEN?.trim()) return true;
-  return Boolean(process.env.BLOB_STORE_ID?.trim() && process.env.VERCEL_OIDC_TOKEN?.trim());
+  return Boolean(process.env.BLOB_STORE_ID?.trim() && process.env.VERCEL);
 }
 
 /**
