@@ -35,6 +35,59 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
 }
 
+/**
+ * Desktop keeps its original caps exactly; its rendering quality is unchanged.
+ *
+ * Phones render at their native pixel ratio so the compositor never has to
+ * upscale the canvas, which is what softens every dial marking, index and edge.
+ * The mobile ceilings sit above every common phone DPR (3x iOS, up to 4x
+ * Android), so `min(physical, cap)` resolves to the device's full native ratio
+ * on real hardware. Low-power phones still throttle to a 30 fps demand loop
+ * with MSAA disabled, but no longer blur the watch by downscaling the buffer.
+ */
+const DESKTOP_DPR_CAP = 1.85;
+const LOW_POWER_DESKTOP_DPR_CAP = 1.4;
+/** Highest practical phone DPR; covers 3x iPhones and 4x Android flagships. */
+const MOBILE_DPR_CAP = 4;
+const LOW_POWER_MOBILE_DPR_CAP = 4;
+
+function heroDpr(lowPower: boolean): [number, number] {
+  if (typeof window === "undefined") {
+    return [1, lowPower ? LOW_POWER_DESKTOP_DPR_CAP : DESKTOP_DPR_CAP];
+  }
+  const physical = Math.max(1, window.devicePixelRatio || 1);
+  const mobile = window.matchMedia("(max-width: 767px)").matches;
+  const cap = mobile
+    ? lowPower
+      ? LOW_POWER_MOBILE_DPR_CAP
+      : MOBILE_DPR_CAP
+    : lowPower
+      ? LOW_POWER_DESKTOP_DPR_CAP
+      : DESKTOP_DPR_CAP;
+  return [1, Math.min(physical, cap)];
+}
+
+function useHeroDpr(lowPower: boolean) {
+  const [dpr, setDpr] = useState<[number, number]>(() => heroDpr(lowPower));
+
+  useEffect(() => {
+    const update = () => {
+      const next = heroDpr(lowPower);
+      setDpr((prev) => (prev[0] === next[0] && prev[1] === next[1] ? prev : next));
+    };
+    update();
+    const mq = window.matchMedia("(max-width: 767px)");
+    mq.addEventListener("change", update);
+    window.addEventListener("resize", update);
+    return () => {
+      mq.removeEventListener("change", update);
+      window.removeEventListener("resize", update);
+    };
+  }, [lowPower]);
+
+  return dpr;
+}
+
 type MediaFrame = { top: number; bottom: number; ctaTop: number };
 
 /**
@@ -309,10 +362,12 @@ export default function HeroScene({
   mediaFrame: MediaFrame | null;
   onReady: () => void;
 }) {
+  const dpr = useHeroDpr(lowPower);
+
   return (
     <Canvas
       frameloop={animate ? (active ? (lowPower ? "demand" : "always") : "never") : "demand"}
-      dpr={lowPower ? [1, 1.4] : [1, 1.85]}
+      dpr={dpr}
       camera={{ position: [0, 0, 8.4], fov: 26 }}
       gl={{
         antialias: !lowPower,
