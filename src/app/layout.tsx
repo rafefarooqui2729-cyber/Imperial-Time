@@ -41,11 +41,11 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning>
       <body className="antialiased">
-        {/* Runs before the loader is parsed: a returning visitor never sees the
-            server-rendered curtain flash before hydration can remove it. */}
+        {/* Runs before the loader is parsed: admin panels never show the
+            storefront full-page loader curtain. */}
         <script
           dangerouslySetInnerHTML={{
-            __html: `try{if(sessionStorage.getItem("itl:site-loader-shown")==="1")document.documentElement.dataset.loaderSeen="1"}catch(e){}`,
+            __html: `try{if(location.pathname.startsWith("/admin"))document.documentElement.dataset.loaderSeen="1"}catch(e){}`,
           }}
         />
         <SiteLoader />

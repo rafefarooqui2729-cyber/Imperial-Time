@@ -1,7 +1,10 @@
+import WatchLoader from "@/components/loading/WatchLoader";
+
 export default function Loading() {
   return (
     <div className="pt-24 sm:pt-28 lg:pt-32" aria-busy="true" aria-label="Loading brand collection">
       <div className="container-x pb-10 sm:pb-12">
+        <WatchLoader variant="inline" tone="light" label="Loading maison pieces" className="mb-8 justify-start" />
         <div className="mb-6 h-4 w-40 animate-pulse bg-bone" />
         <div className="h-16 w-64 animate-pulse bg-bone" />
       </div>

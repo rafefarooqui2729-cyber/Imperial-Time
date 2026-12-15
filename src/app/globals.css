@@ -276,12 +276,22 @@ html[data-loader-seen] .watch-loader--fullscreen {
   background:
     radial-gradient(circle at 50% 42%, rgba(169, 138, 86, 0.16), transparent 34%),
     radial-gradient(ellipse at 50% 58%, #3a1a21 0%, #1b1a19 64%);
-  --watch-size: clamp(4.75rem, 22vw, 9rem);
+  --watch-size: clamp(6rem, 26vw, 10.5rem);
   text-align: center;
-  transition: opacity 0.42s ease;
+  opacity: 1;
+  transition: opacity 0.42s ease, transform 0.42s ease;
   /* Failsafe: even if the JS bundle never hydrates, the curtain cannot trap the
      page forever. It becomes invisible and non-interactive shortly after. */
   animation: watch-loader-failsafe 8s steps(1, end) forwards;
+}
+
+.watch-loader--leaving {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.watch-loader[data-realtime="true"] .watch-loader__hand {
+  animation: none !important;
 }
 
 .watch-loader--panel,
@@ -342,14 +352,60 @@ html[data-loader-seen] .watch-loader--fullscreen {
   animation: watch-loader-bezel 28s linear infinite;
 }
 
+.watch-loader__minute-track {
+  position: absolute;
+  inset: 9%;
+  border-radius: 50%;
+  background: repeating-conic-gradient(var(--watch-muted) 0deg 0.6deg, transparent 0.6deg 6deg);
+  opacity: 0.4;
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1px));
+}
+
 .watch-loader__ticks {
   position: absolute;
-  inset: 16%;
+  inset: 14%;
   border-radius: 50%;
-  background: repeating-conic-gradient(var(--watch-muted) 0deg 1.1deg, transparent 1.1deg 30deg);
-  opacity: 0.75;
-  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
-  mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+  background: repeating-conic-gradient(var(--watch-ink) 0deg 1.3deg, transparent 1.3deg 30deg);
+  opacity: 0.72;
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+}
+
+.watch-loader__numerals {
+  position: absolute;
+  inset: 0;
+  font-family: var(--font-display, "Cormorant Garamond", Georgia, serif);
+  font-size: calc(var(--watch-size) * 0.088);
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  color: var(--watch-muted);
+}
+
+.watch-loader__num {
+  position: absolute;
+  transform: translate(-50%, -50%);
+}
+
+.watch-loader__num--12 {
+  left: 50%;
+  top: 24%;
+}
+
+.watch-loader__num--3 {
+  left: 76%;
+  top: 50%;
+}
+
+.watch-loader__num--6 {
+  left: 50%;
+  top: 76%;
+}
+
+.watch-loader__num--9 {
+  left: 24%;
+  top: 50%;
 }
 
 .watch-loader__hand {
@@ -365,23 +421,36 @@ html[data-loader-seen] .watch-loader--fullscreen {
 }
 
 .watch-loader__hand--hour {
-  width: 2px;
-  height: 24%;
+  width: 2.5px;
+  height: 25%;
   animation-duration: 43200s;
   animation-delay: -16000s;
 }
 
 .watch-loader__hand--minute {
-  height: 33%;
+  width: 1.8px;
+  height: 35%;
   animation-delay: -1800s;
 }
 
 .watch-loader__hand--second {
-  height: 38%;
+  height: 40%;
   width: 1px;
   background: var(--watch-accent);
   animation: watch-loader-spin 60s steps(60, end) infinite;
   animation-delay: -14s;
+}
+
+.watch-loader__hand--second::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  width: 1.5px;
+  height: 22%;
+  border-radius: 999px;
+  background: var(--watch-accent);
+  transform: translateX(-50%);
 }
 
 .watch-loader__pin {
@@ -489,6 +558,7 @@ html[data-loader-seen] .watch-loader--fullscreen {
   }
   to {
     visibility: hidden;
+    pointer-events: none;
   }
 }
 

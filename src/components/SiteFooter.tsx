@@ -70,8 +70,19 @@ export default async function SiteFooter() {
           </ul>
         </div>
       </div>
-      <div className="container-x flex flex-col justify-between gap-2 border-t border-ivory/10 py-6 text-xs text-ivory/60 sm:flex-row">
+      <div className="container-x flex flex-col justify-between gap-x-6 gap-y-2 border-t border-ivory/10 py-6 text-xs text-ivory/60 md:flex-row md:flex-wrap md:items-center">
         <p>© {new Date().getFullYear()} Imperial Time Luxe. All rights reserved.</p>
+        <p>
+          Developed by{" "}
+          <a
+            href="https://rafefarooqui.vercel.app/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="link-u text-ivory/85 transition-colors hover:text-gold"
+          >
+            Abdul Rafe Farooqui
+          </a>
+        </p>
         <p>Brand names are trademarks of their respective owners.</p>
       </div>
     </footer>

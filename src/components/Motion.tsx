@@ -172,7 +172,7 @@ export function HeroIntro({ children, className }: { children: ReactNode; classN
       };
     }
 
-    const fallback = window.setTimeout(play, 700);
+    const fallback = window.setTimeout(play, 2600);
     const onLeaving = () => {
       window.clearTimeout(fallback);
       play();
